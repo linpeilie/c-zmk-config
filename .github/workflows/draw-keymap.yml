@@ -1,0 +1,28 @@
+name: Draw keymap
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - config/futaba.keymap
+      - config/futabadev.keymap
+      - config/info.json
+      - keymap_drawer.config.yaml
+      - .github/workflows/draw-keymap.yml
+
+jobs:
+  draw:
+    uses: caksoylar/keymap-drawer/.github/workflows/draw-zmk.yml@a44809b8cc718cbff646641f49a8f71a9368336d # v0.23.0
+    permissions:
+      contents: write
+    with:
+      install_version: 0.23.0
+      keymap_patterns: config/futaba.keymap config/futabadev.keymap
+      west_config_path: ''
+      parse_args: >-
+        futabadev:'--layer-names BASE CODE NAV FN ADJ'
+        futaba:'--layer-names BASE NAV NUM'
+      draw_args: >-
+        futabadev:'-j config/info.json'
+        futaba:'-j config/info.json'
+      commit_message: 更新键位图

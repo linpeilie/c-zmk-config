@@ -1,0 +1,104 @@
+layout: {zmk_keyboard: futaba}
+layers:
+  BASE: [Tab, Q, W, E, R, T, Y, U, I, O, P, 退格, Shift, A, S, D, F, G, H, J, K, L, ;, '''', Ctrl, Z, X, C, V, B, N, M, ',', ., /, '=', Win, Alt, '`', 空格, NAV, Esc,
+    '-', \, NUM, 小键盘 回车, Alt, '[', ']']
+  NAV:
+  - {t: ▽, type: trans}
+  - 解锁
+  - '1'
+  - '2'
+  - '3'
+  - {type: ghost}
+  - {t: ▽, type: trans}
+  - HOME
+  - ↑
+  - END
+  - PG UP
+  - 退格
+  - {t: ▽, type: trans}
+  - {type: ghost}
+  - '4'
+  - '5'
+  - '6'
+  - '0'
+  - {t: ▽, type: trans}
+  - ←
+  - ↓
+  - →
+  - PG DN
+  - ''''
+  - {t: ▽, type: trans}
+  - {type: ghost}
+  - '7'
+  - '8'
+  - '9'
+  - {type: ghost}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - ','
+  - .
+  - /
+  - '='
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {type: held}
+  - 清配对
+  - 重启
+  - 刷机
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - 退格
+  - {t: ▽, type: trans}
+  NUM:
+  - '~'
+  - '!'
+  - '@'
+  - '#'
+  - $
+  - '%'
+  - ^
+  - '&'
+  - '*'
+  - (
+  - )
+  - +
+  - '`'
+  - '1'
+  - '2'
+  - '3'
+  - '4'
+  - '5'
+  - '6'
+  - '7'
+  - '8'
+  - '9'
+  - '0'
+  - '='
+  - F11
+  - F1
+  - F2
+  - F3
+  - F4
+  - F5
+  - F6
+  - F7
+  - F8
+  - F9
+  - F11
+  - F12
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - 上一曲
+  - 播放
+  - 下一曲
+  - {type: held}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}

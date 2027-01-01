@@ -1,0 +1,61 @@
+draw_config:
+  dark_mode: auto
+  footer_text: 由 keymap-drawer 自动生成
+parse_config:
+  trans_legend: {t: "▽", type: trans}
+  raw_binding_map:
+    "&none": {t: "", type: ghost}
+    "&caps_word": 大写词
+    "&bootloader": 刷机
+    "&sys_reset": 重启
+    "&mkp LCLK": 左键
+    "&mkp MCLK": 中键
+    "&mkp RCLK": 右键
+    "&out OUT_TOG": 切输出
+    "&bt BT_CLR": 清配对
+    "&bt BT_SEL 0": 蓝牙1
+    "&bt BT_SEL 1": 蓝牙2
+    "&bt BT_SEL 2": 蓝牙3
+    "&bt BT_SEL 3": 蓝牙4
+    "&bt BT_SEL 4": 蓝牙5
+    "&kp LC(Z)": 撤销
+    "&kp LC(X)": 剪切
+    "&kp LC(C)": 复制
+    "&kp LC(V)": 粘贴
+    "&kp LC(Y)": 重做
+    "&kp LC(LS(TAB))": 上标签
+    "&kp LC(TAB)": 下标签
+    "&kp LA(LEFT)": 后退
+    "&kp LA(RIGHT)": 前进
+    "&kp LC(LEFT)": 前一词
+    "&kp LC(RIGHT)": 后一词
+    "&kp LC(BSPC)": 删前词
+    "&kp LC(DEL)": 删后词
+    "&kp C_MUTE": 静音
+    "&kp C_VOL_DN": 音量-
+    "&kp C_VOL_UP": 音量+
+    "&kp C_PREV": 上一曲
+    "&kp C_PP": 播放
+    "&kp C_NEXT": 下一曲
+    "&kp PSCRN": 截图
+    "&kp LEFT": ←
+    "&kp DOWN": ↓
+    "&kp UP": ↑
+    "&kp RIGHT": →
+    "&mt LCTRL ESC": {t: Esc, h: Ctrl}
+    "&kp TAB": Tab
+    "&kp BSPC": 退格
+    "&kp DEL": Del
+    "&kp ENTER": 回车
+    "&kp SPACE": 空格
+    "&kp LCTRL": Ctrl
+    "&kp LSHFT": Shift
+    "&kp RSHFT": Shift
+    "&kp LALT": Alt
+    "&kp LGUI": Win
+    "&kp BACKSPACE": 退格
+    "&kp KP_ENTER": 小键盘 回车
+    "&kp LEFT_SHIFT": Shift
+    "&kp RIGHT_ALT": Alt
+    "&kp ESC": Esc
+    "&studio_unlock": 解锁

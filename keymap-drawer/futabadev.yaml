@@ -1,0 +1,252 @@
+layout: {zmk_keyboard: futabadev}
+layers:
+  BASE:
+  - Tab
+  - Q
+  - W
+  - E
+  - R
+  - T
+  - Y
+  - U
+  - I
+  - O
+  - P
+  - 退格
+  - {t: Esc, h: Ctrl}
+  - A
+  - S
+  - D
+  - F
+  - G
+  - H
+  - J
+  - K
+  - L
+  - ;
+  - ''''
+  - Shift
+  - Z
+  - X
+  - C
+  - V
+  - B
+  - N
+  - M
+  - ','
+  - .
+  - /
+  - Shift
+  - Ctrl
+  - Win
+  - Alt
+  - 空格
+  - NAV
+  - 左键
+  - 中键
+  - 右键
+  - CODE
+  - 回车
+  - FN
+  - '-'
+  - '='
+  CODE:
+  - '`'
+  - '1'
+  - '2'
+  - '3'
+  - '4'
+  - '5'
+  - '6'
+  - '7'
+  - '8'
+  - '9'
+  - '0'
+  - Del
+  - {t: ▽, type: trans}
+  - '{'
+  - '}'
+  - (
+  - )
+  - '!'
+  - '*'
+  - '-'
+  - '='
+  - _
+  - +
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - <
+  - '>'
+  - '['
+  - ']'
+  - \
+  - '|'
+  - '&'
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {type: held}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  NAV:
+  - {t: ▽, type: trans}
+  - 大写词
+  - 上标签
+  - 下标签
+  - 后退
+  - 前进
+  - PG UP
+  - HOME
+  - ↑
+  - END
+  - Del
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - Win
+  - Alt
+  - Shift
+  - Ctrl
+  - {type: ghost}
+  - PG DN
+  - ←
+  - ↓
+  - →
+  - 删前词
+  - 删后词
+  - {t: ▽, type: trans}
+  - 撤销
+  - 剪切
+  - 复制
+  - 粘贴
+  - 重做
+  - {type: ghost}
+  - 前一词
+  - {type: ghost}
+  - 后一词
+  - {type: ghost}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {type: held}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  FN:
+  - CAPS
+  - F1
+  - F2
+  - F3
+  - F4
+  - 截图
+  - 静音
+  - 音量-
+  - 音量+
+  - 上一曲
+  - 播放
+  - 下一曲
+  - {t: ▽, type: trans}
+  - F5
+  - F6
+  - F7
+  - F8
+  - {type: ghost}
+  - {type: ghost}
+  - Ctrl
+  - Shift
+  - Alt
+  - Win
+  - {type: ghost}
+  - {t: ▽, type: trans}
+  - F9
+  - F10
+  - F11
+  - F12
+  - {type: ghost}
+  - {type: ghost}
+  - {type: ghost}
+  - {type: ghost}
+  - {type: ghost}
+  - {type: ghost}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {type: held}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  ADJ:
+  - {type: ghost}
+  - 蓝牙1
+  - 蓝牙2
+  - 蓝牙3
+  - 蓝牙4
+  - 蓝牙5
+  - {type: ghost}
+  - {type: ghost}
+  - {type: ghost}
+  - {type: ghost}
+  - {type: ghost}
+  - 刷机
+  - {type: ghost}
+  - 切输出
+  - {type: ghost}
+  - {type: ghost}
+  - {type: ghost}
+  - {type: ghost}
+  - {type: ghost}
+  - {type: ghost}
+  - {type: ghost}
+  - {type: ghost}
+  - {type: ghost}
+  - 重启
+  - {type: ghost}
+  - {type: ghost}
+  - {type: ghost}
+  - {type: ghost}
+  - {type: ghost}
+  - 清配对
+  - {type: ghost}
+  - {type: ghost}
+  - {type: ghost}
+  - {type: ghost}
+  - {type: ghost}
+  - {type: ghost}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {type: held}
+  - {type: ghost}
+  - {type: ghost}
+  - {type: ghost}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
+  - {type: held}
+  - {t: ▽, type: trans}
+  - {t: ▽, type: trans}
