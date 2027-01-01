@@ -159,20 +159,27 @@
         two-finger-tap;
         tap-drag;
         tap-drag-timeout-ms = <200>;
+        tap-drag-release-ms = <100>;
 
         scroll;
         natural-scroll-x;
         natural-scroll-y;
 
-        bottom-beta = <5>;
+        bottom-beta = <15>;
         stationary-threshold = <5>;
         switch-xy;
         startup-delay-ms = <1000>;
         startup-probe-timeout-ms = <3000>;
         startup-probe-interval-ms = <250>;
         poll-interval-ms = <20>;
+        touch-poll-interval-ms = <13>;
         idle-suspend-timeout-ms = <300000>;
-        movement-divisor = <2>;
+        movement-divisor = <1>;
+        pointer-gain-min = <40>;
+        pointer-gain-max = <90>;
+        pointer-drag-gain-max = <55>;
+        pointer-speed-min = <500>;
+        pointer-speed-max = <8000>;
         scroll-divisor = <24>;
     };
 };

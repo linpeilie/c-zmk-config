@@ -12,11 +12,13 @@
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/i2c.h>
 #include <zephyr/input/input.h>
+#include <zephyr/init.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zmk/event_manager.h>
 #include <zmk/events/activity_state_changed.h>
 #include <zmk/events/position_state_changed.h>
+#include <zmk/hid.h>
 
 #include "iqs5xx.h"
 #include "iqs5xx_gr_trackpad65_fw.h"
@@ -24,6 +26,27 @@
 LOG_MODULE_REGISTER(iqs5xx, CONFIG_INPUT_LOG_LEVEL);
 
 #define IQS5XX_TAP_DRAG_SUPPRESS_MS 100
+#define IQS5XX_I2C_ATTEMPTS 3
+#define IQS5XX_I2C_RETRY_DELAY_US 300
+#define IQS5XX_I2C_RETRY_WINDOW_MS 10
+#define IQS5XX_WORKQUEUE_STACK_SIZE 1536
+#define IQS5XX_WORKQUEUE_PRIORITY 5
+
+// The IQS5xx can stretch the I2C clock until its next report, so polling must not run on the system
+// workqueue, which also scans the key matrix.
+K_THREAD_STACK_DEFINE(iqs5xx_workqueue_stack, IQS5XX_WORKQUEUE_STACK_SIZE);
+static struct k_work_q iqs5xx_workqueue;
+
+static int iqs5xx_workqueue_init(void) {
+    static const struct k_work_queue_config queue_config = {.name = "IQS5xx"};
+
+    k_work_queue_start(&iqs5xx_workqueue, iqs5xx_workqueue_stack,
+                       K_THREAD_STACK_SIZEOF(iqs5xx_workqueue_stack),
+                       K_PRIO_PREEMPT(IQS5XX_WORKQUEUE_PRIORITY), &queue_config);
+    return 0;
+}
+
+SYS_INIT(iqs5xx_workqueue_init, POST_KERNEL, CONFIG_KERNEL_INIT_PRIORITY_DEFAULT);
 
 static void iqs5xx_release_buttons(struct iqs5xx_data *data);
 
@@ -62,6 +85,22 @@ static int iqs5xx_end_comm_window(const struct device *dev) {
     uint8_t buf[3] = {IQS5XX_END_COMM_WINDOW >> 8, IQS5XX_END_COMM_WINDOW & 0xFF, 0x00};
 
     return i2c_write_dt(&config->i2c, buf, sizeof(buf));
+}
+
+// In low-power states the IQS5xx NACKs the first access and is ready 150 us later. Slow failures are
+// bus timeouts, which retrying would only prolong.
+static int iqs5xx_read_touch_data(const struct device *dev, uint8_t *data, size_t len) {
+    const uint32_t start = k_uptime_get_32();
+    int ret = iqs5xx_read_block(dev, IQS5XX_TOUCH_DATA_START, data, len);
+
+    for (int attempt = 1; ret < 0 && attempt < IQS5XX_I2C_ATTEMPTS &&
+                          k_uptime_get_32() - start < IQS5XX_I2C_RETRY_WINDOW_MS;
+         attempt++) {
+        k_usleep(IQS5XX_I2C_RETRY_DELAY_US);
+        ret = iqs5xx_read_block(dev, IQS5XX_TOUCH_DATA_START, data, len);
+    }
+
+    return ret;
 }
 
 static int iqs5xx_i2c_write16_addr(const struct iqs5xx_config *config, uint16_t addr,
@@ -306,21 +345,13 @@ static int16_t iqs5xx_be16s(const uint8_t *data) {
     return (int16_t)(((uint16_t)data[0] << 8) | data[1]);
 }
 
-static int16_t iqs5xx_apply_divisor(int16_t value, uint16_t divisor) {
-    if (divisor <= 1) {
-        return value;
-    }
-
-    return value / divisor;
-}
-
 static void iqs5xx_report_click(struct iqs5xx_data *data, uint16_t button_code) {
     k_work_cancel_delayable(&data->button_release_work);
 
     input_report_key(data->dev, button_code, 1, true, K_FOREVER);
     data->buttons_pressed |= BIT(button_code - INPUT_BTN_0);
 
-    k_work_schedule(&data->button_release_work, K_MSEC(100));
+    k_work_schedule_for_queue(&iqs5xx_workqueue, &data->button_release_work, K_MSEC(100));
 }
 
 static void iqs5xx_report_instant_click(struct iqs5xx_data *data, uint16_t button_code) {
@@ -352,6 +383,44 @@ static void iqs5xx_tap_click_work_handler(struct k_work *work) {
     data->tap_drag_candidate = false;
     data->last_tap_ms = 0;
     iqs5xx_report_click(data, LEFT_BUTTON_CODE);
+}
+
+static void iqs5xx_end_tap_drag(struct iqs5xx_data *data) {
+    if (!data->tap_drag_active) {
+        return;
+    }
+
+    LOG_DBG("IQS5xx tap drag ended");
+    input_report_key(data->dev, LEFT_BUTTON_CODE, 0, true, K_FOREVER);
+    data->tap_drag_active = false;
+    data->suppress_next_single_tap = true;
+    data->suppress_single_tap_ms = k_uptime_get_32();
+}
+
+static void iqs5xx_drag_release_work_handler(struct k_work *work) {
+    struct k_work_delayable *dwork = k_work_delayable_from_work(work);
+
+    iqs5xx_end_tap_drag(CONTAINER_OF(dwork, struct iqs5xx_data, drag_release_work));
+}
+
+// Scheduling is a no-op while a release is pending, so the delay counts from the first lost frame.
+static void iqs5xx_schedule_drag_release(struct iqs5xx_data *data) {
+    const struct iqs5xx_config *config = data->dev->config;
+
+    if (data->tap_drag_active) {
+        k_work_schedule_for_queue(&iqs5xx_workqueue, &data->drag_release_work,
+                                  K_MSEC(config->tap_drag_release_ms));
+    }
+}
+
+static void iqs5xx_read_fingers(const uint8_t *data, struct iqs5xx_finger *fingers) {
+    for (int i = 0; i < IQS5XX_DRAG_FINGERS; i++, data += IQS5XX_FINGER_DATA_SIZE) {
+        fingers[i] = (struct iqs5xx_finger){
+            .valid = iqs5xx_be16s(&data[4]) != 0,
+            .x = iqs5xx_be16s(&data[0]),
+            .y = iqs5xx_be16s(&data[2]),
+        };
+    }
 }
 
 static bool iqs5xx_tap_drag_timeout_active(const struct iqs5xx_config *config,
@@ -415,7 +484,7 @@ static void iqs5xx_mark_activity(struct iqs5xx_data *data, uint32_t now) {
 
     data->poll_paused = false;
     LOG_INF("IQS5xx polling resumed");
-    k_work_reschedule(&data->poll_work, K_NO_WAIT);
+    k_work_reschedule_for_queue(&iqs5xx_workqueue, &data->poll_work, K_NO_WAIT);
 }
 
 static bool iqs5xx_should_pause_polling(struct iqs5xx_data *data, uint32_t now) {
@@ -428,288 +497,9 @@ static bool iqs5xx_should_pause_polling(struct iqs5xx_data *data, uint32_t now) 
     return now - data->last_activity_ms >= config->idle_suspend_timeout_ms;
 }
 
-static void iqs5xx_work_handler(struct k_work *work) {
-    struct iqs5xx_data *data = CONTAINER_OF(work, struct iqs5xx_data, work);
-    const struct device *dev = data->dev;
+static int iqs5xx_configure(const struct device *dev) {
     const struct iqs5xx_config *config = dev->config;
-    uint8_t touch_data[IQS5XX_TOUCH_DATA_SIZE];
     int ret;
-
-    ret = iqs5xx_read_block(dev, IQS5XX_TOUCH_DATA_START, touch_data, sizeof(touch_data));
-    if (ret < 0) {
-        uint32_t now = k_uptime_get_32();
-        if (ret != data->last_touch_read_error ||
-            now - data->last_touch_read_error_ms >= 1000) {
-            LOG_ERR("Failed to read IQS5xx touch data: %d", ret);
-            data->last_touch_read_error = ret;
-            data->last_touch_read_error_ms = now;
-        }
-        goto end_comm;
-    }
-
-    data->last_touch_read_error = 0;
-
-    const uint8_t gesture_events_0 = touch_data[0];
-    const uint8_t gesture_events_1 = touch_data[1];
-    const uint8_t sys_info_0 = touch_data[2];
-    const uint8_t sys_info_1 = touch_data[3];
-    const uint8_t num_fingers = touch_data[4];
-    int16_t rel_x = iqs5xx_be16s(&touch_data[5]);
-    int16_t rel_y = iqs5xx_be16s(&touch_data[7]);
-
-    // Handle reset indication.
-    if (sys_info_0 & IQS5XX_SHOW_RESET) {
-        LOG_INF("Device reset detected");
-        iqs5xx_write_reg8(dev, IQS5XX_SYSTEM_CONTROL_0, IQS5XX_ACK_RESET);
-        goto end_comm;
-    }
-
-    uint32_t now = k_uptime_get_32();
-    bool touch_active = num_fingers > 0;
-    bool touch_started = touch_active && !data->touch_active;
-    bool touch_ended = !touch_active && data->touch_active;
-    bool tp_movement = (sys_info_1 & IQS5XX_TP_MOVEMENT) != 0;
-    bool pointer_movement = num_fingers == 1 && (tp_movement || rel_x != 0 || rel_y != 0);
-    bool scroll = config->scroll && !data->tap_drag_active && !data->tap_drag_candidate &&
-                  (gesture_events_1 & IQS5XX_SCROLL) != 0;
-    if (!scroll) {
-        data->scroll_x_acc = 0;
-        data->scroll_y_acc = 0;
-    }
-
-    bool hold_became_active = (gesture_events_0 & IQS5XX_PRESS_AND_HOLD) && !data->active_hold;
-    bool hold_released = !(gesture_events_0 & IQS5XX_PRESS_AND_HOLD) && data->active_hold;
-    bool trackpad_activity = touch_active || touch_ended || pointer_movement || scroll ||
-                             gesture_events_0 != 0 || gesture_events_1 != 0 ||
-                             hold_became_active || hold_released;
-
-    if (trackpad_activity) {
-        iqs5xx_mark_activity(data, now);
-    }
-
-    if (touch_started && num_fingers == 1 && iqs5xx_tap_drag_timeout_active(config, data, now)) {
-        LOG_DBG("IQS5xx tap drag candidate");
-        k_work_cancel_delayable(&data->tap_click_work);
-        data->tap_drag_candidate = true;
-        data->tap_drag_x_acc = 0;
-        data->tap_drag_y_acc = 0;
-    }
-
-    if (data->tap_drag_candidate && pointer_movement) {
-        data->tap_drag_x_acc += rel_x;
-        data->tap_drag_y_acc += rel_y;
-    }
-
-    if (data->tap_drag_candidate &&
-        abs(data->tap_drag_x_acc) + abs(data->tap_drag_y_acc) >= config->stationary_threshold) {
-        LOG_DBG("IQS5xx tap drag started");
-        iqs5xx_clear_pending_tap(data);
-        k_work_cancel_delayable(&data->button_release_work);
-        iqs5xx_release_buttons(data);
-        input_report_key(dev, LEFT_BUTTON_CODE, 1, true, K_FOREVER);
-        data->tap_drag_active = true;
-    }
-
-    if (data->tap_drag_active && (touch_ended || num_fingers != 1)) {
-        LOG_DBG("IQS5xx tap drag ended");
-        input_report_key(dev, LEFT_BUTTON_CODE, 0, true, K_FOREVER);
-        data->tap_drag_active = false;
-        data->suppress_next_single_tap = true;
-        data->suppress_single_tap_ms = now;
-    }
-
-    if (data->suppress_next_single_tap &&
-        now - data->suppress_single_tap_ms > IQS5XX_TAP_DRAG_SUPPRESS_MS) {
-        data->suppress_next_single_tap = false;
-    }
-
-    if (data->suppress_next_single_tap && (gesture_events_0 & IQS5XX_SINGLE_TAP)) {
-        LOG_DBG("IQS5xx suppressed tap after drag");
-        data->suppress_next_single_tap = false;
-    } else if (touch_ended && data->tap_drag_candidate &&
-               !(gesture_events_0 & IQS5XX_SINGLE_TAP)) {
-        data->tap_drag_candidate = false;
-        k_work_schedule(&data->tap_click_work, K_MSEC(IQS5XX_TAP_DRAG_SUPPRESS_MS));
-    } else if (!data->tap_drag_active && hold_became_active) {
-        LOG_INF("Hold became active");
-        input_report_key(dev, LEFT_BUTTON_CODE, 1, true, K_FOREVER);
-        data->active_hold = true;
-    } else if (!data->tap_drag_active && hold_released) {
-        LOG_INF("Hold became inactive");
-        input_report_key(dev, LEFT_BUTTON_CODE, 0, true, K_FOREVER);
-        data->active_hold = false;
-    } else if (!data->tap_drag_active && config->one_finger_tap &&
-               (gesture_events_0 & IQS5XX_SINGLE_TAP)) {
-        LOG_DBG("IQS5xx one-finger tap");
-        if (config->tap_drag) {
-            if (data->pending_tap) {
-                iqs5xx_clear_pending_tap(data);
-                iqs5xx_report_double_click(data, LEFT_BUTTON_CODE);
-            } else {
-                data->pending_tap = true;
-                data->tap_drag_candidate = false;
-                data->last_tap_ms = now;
-                k_work_schedule(&data->tap_click_work, K_MSEC(config->tap_drag_timeout_ms));
-            }
-        } else {
-            iqs5xx_report_click(data, LEFT_BUTTON_CODE);
-        }
-    } else if (!data->tap_drag_active && config->two_finger_tap &&
-               (gesture_events_1 & IQS5XX_TWO_FINGER_TAP)) {
-        LOG_DBG("IQS5xx two-finger tap");
-        iqs5xx_clear_pending_tap(data);
-        iqs5xx_report_click(data, RIGHT_BUTTON_CODE);
-    }
-
-    if (scroll) {
-        LOG_DBG("IQS5xx scroll fingers=%u rel=(%d,%d)", num_fingers, rel_x, rel_y);
-        (void)iqs5xx_report_scroll(config, data, rel_x, rel_y);
-    } else if (pointer_movement) {
-        rel_x = iqs5xx_apply_divisor(rel_x, config->movement_divisor);
-        rel_y = iqs5xx_apply_divisor(rel_y, config->movement_divisor);
-        if (rel_x != 0 || rel_y != 0) {
-            LOG_DBG("IQS5xx move rel=(%d,%d)", rel_x, rel_y);
-            input_report_rel(dev, INPUT_REL_X, rel_x, false, K_FOREVER);
-            input_report_rel(dev, INPUT_REL_Y, rel_y, true, K_FOREVER);
-        }
-    }
-
-    data->touch_active = touch_active;
-
-end_comm:
-    // End communication window.
-    iqs5xx_end_comm_window(dev);
-}
-
-static void iqs5xx_poll_work_handler(struct k_work *work) {
-    struct k_work_delayable *dwork = k_work_delayable_from_work(work);
-    struct iqs5xx_data *data = CONTAINER_OF(dwork, struct iqs5xx_data, poll_work);
-    const struct iqs5xx_config *config = data->dev->config;
-    uint32_t now = k_uptime_get_32();
-
-    if (iqs5xx_should_pause_polling(data, now)) {
-        data->poll_paused = true;
-        LOG_INF("IQS5xx polling paused after %u ms idle", config->idle_suspend_timeout_ms);
-        return;
-    }
-
-    k_work_submit(&data->work);
-    k_work_reschedule(&data->poll_work, K_MSEC(config->poll_interval_ms));
-}
-
-static void iqs5xx_rdy_handler(const struct device *port, struct gpio_callback *cb,
-                               gpio_port_pins_t pins) {
-    ARG_UNUSED(port);
-    ARG_UNUSED(pins);
-
-    struct iqs5xx_data *data = CONTAINER_OF(cb, struct iqs5xx_data, rdy_cb);
-
-    k_work_submit(&data->work);
-}
-
-static int iqs5xx_activity_listener(const zmk_event_t *eh) {
-    const struct zmk_position_state_changed *ev = as_zmk_position_state_changed(eh);
-    const struct zmk_activity_state_changed *activity_ev = as_zmk_activity_state_changed(eh);
-    struct iqs5xx_data *data = iqs5xx_polling_data;
-
-    if (data == NULL) {
-        return ZMK_EV_EVENT_BUBBLE;
-    }
-
-    if (activity_ev != NULL) {
-        if (activity_ev->state == ZMK_ACTIVITY_ACTIVE) {
-            iqs5xx_mark_activity(data, k_uptime_get_32());
-        }
-        return ZMK_EV_EVENT_BUBBLE;
-    }
-
-    if (ev == NULL) {
-        return ZMK_EV_EVENT_BUBBLE;
-    }
-
-    iqs5xx_mark_activity(data, k_uptime_get_32());
-
-    return ZMK_EV_EVENT_BUBBLE;
-}
-
-ZMK_LISTENER(iqs5xx_activity, iqs5xx_activity_listener);
-ZMK_SUBSCRIPTION(iqs5xx_activity, zmk_activity_state_changed);
-ZMK_SUBSCRIPTION(iqs5xx_activity, zmk_position_state_changed);
-
-static int iqs5xx_wait_for_app_address(const struct device *dev, uint8_t *version, size_t len) {
-    const struct iqs5xx_config *config = dev->config;
-    uint16_t interval_ms = config->startup_probe_interval_ms;
-    uint16_t timeout_ms = config->startup_probe_timeout_ms;
-    int ret = -ETIMEDOUT;
-
-    if (interval_ms == 0) {
-        interval_ms = 250;
-    }
-
-    for (uint16_t elapsed = 0; elapsed <= timeout_ms; elapsed += interval_ms) {
-        ret = iqs5xx_read_block(dev, IQS5XX_PRODUCT_NUMBER, version, len);
-        if (ret == 0) {
-            return 0;
-        }
-
-        if (elapsed == 0 || ((elapsed % 1000) == 0)) {
-            LOG_WRN("IQS5xx app address 0x%02x probe failed at %u ms: %d", config->i2c.addr,
-                    elapsed, ret);
-        }
-
-        k_msleep(interval_ms);
-    }
-
-    return ret < 0 ? ret : -ETIMEDOUT;
-}
-
-static int iqs5xx_exit_bootloader_if_present(const struct device *dev) {
-    const struct iqs5xx_config *config = dev->config;
-    uint16_t bl_addr = config->i2c.addr ^ IQS5XX_BL_ADDR_XOR;
-    uint8_t bl_version[2];
-    int ret;
-
-    ret = iqs5xx_bl_read_cmd(config, bl_addr, IQS5XX_BL_CMD_VERSION, bl_version, sizeof(bl_version));
-    if (ret < 0) {
-        return ret;
-    }
-
-    LOG_WRN("IQS5xx responded at bootloader address 0x%02x version %u.%u; exiting bootloader",
-            bl_addr, bl_version[0], bl_version[1]);
-
-    ret = iqs5xx_bl_write_cmd(config, bl_addr, IQS5XX_BL_CMD_EXIT, 0);
-    if (ret < 0) {
-        LOG_ERR("Failed to exit IQS5xx bootloader at 0x%02x: %d", bl_addr, ret);
-        return ret;
-    }
-
-    k_msleep(250);
-    return 0;
-}
-
-static int iqs5xx_setup_device(const struct device *dev) {
-    const struct iqs5xx_config *config = dev->config;
-    uint8_t version[6];
-    int ret;
-
-    ret = iqs5xx_wait_for_app_address(dev, version, sizeof(version));
-    if (ret < 0) {
-        if (iqs5xx_exit_bootloader_if_present(dev) == 0) {
-            ret = iqs5xx_wait_for_app_address(dev, version, sizeof(version));
-            if (ret == 0) {
-                goto app_ready;
-            }
-        }
-
-        LOG_ERR("IQS5xx app address 0x%02x did not respond within %u ms: %d", config->i2c.addr,
-                config->startup_probe_timeout_ms, ret);
-        return ret;
-    }
-
-app_ready:
-    LOG_INF("IQS5xx product %u project %u version %u.%u",
-            (uint16_t)((version[0] << 8) | version[1]),
-            (uint16_t)((version[2] << 8) | version[3]), version[4], version[5]);
 
     uint8_t event_config = 0;
     if (config->rdy_gpio.port) {
@@ -804,6 +594,356 @@ app_ready:
     return 0;
 }
 
+static void iqs5xx_handle_device_reset(struct iqs5xx_data *data) {
+    const struct device *dev = data->dev;
+
+    iqs5xx_clear_pending_tap(data);
+    iqs5xx_motion_reset(&data->motion);
+    k_work_cancel_delayable(&data->drag_release_work);
+    iqs5xx_end_tap_drag(data);
+    if (data->active_hold) {
+        input_report_key(dev, LEFT_BUTTON_CODE, 0, true, K_FOREVER);
+    }
+    data->active_hold = false;
+    data->touch_active = false;
+
+    // A reset restores the non-volatile defaults, so the runtime configuration must be rewritten.
+    iqs5xx_write_reg8(dev, IQS5XX_SYSTEM_CONTROL_0, IQS5XX_ACK_RESET);
+    (void)iqs5xx_configure(dev);
+}
+
+static void iqs5xx_process_frame(struct iqs5xx_data *data) {
+    const struct device *dev = data->dev;
+    const struct iqs5xx_config *config = dev->config;
+    uint8_t touch_data[IQS5XX_DRAG_DATA_SIZE];
+    const bool was_dragging = data->tap_drag_active;
+    int ret;
+
+    ret = iqs5xx_read_touch_data(dev, touch_data,
+                                 was_dragging ? IQS5XX_DRAG_DATA_SIZE : IQS5XX_TOUCH_DATA_SIZE);
+    if (ret < 0) {
+        uint32_t now = k_uptime_get_32();
+        if (ret != data->last_touch_read_error ||
+            now - data->last_touch_read_error_ms >= 1000) {
+            LOG_ERR("Failed to read IQS5xx touch data: %d", ret);
+            data->last_touch_read_error = ret;
+            data->last_touch_read_error_ms = now;
+        }
+        iqs5xx_schedule_drag_release(data);
+        // Closing the window here would discard a frame that was never read.
+        return;
+    }
+
+    data->last_touch_read_error = 0;
+
+    const uint8_t gesture_events_0 = touch_data[0];
+    const uint8_t gesture_events_1 = touch_data[1];
+    const uint8_t sys_info_0 = touch_data[2];
+    const uint8_t sys_info_1 = touch_data[3];
+    const uint8_t num_fingers = touch_data[4];
+    int16_t rel_x = iqs5xx_be16s(&touch_data[5]);
+    int16_t rel_y = iqs5xx_be16s(&touch_data[7]);
+
+    // Handle reset indication.
+    if (sys_info_0 & IQS5XX_SHOW_RESET) {
+        LOG_INF("Device reset detected");
+        iqs5xx_handle_device_reset(data);
+        return;
+    }
+
+    uint32_t now = k_uptime_get_32();
+    bool touch_active = num_fingers > 0;
+    bool touch_started = touch_active && !data->touch_active;
+    bool touch_ended = !touch_active && data->touch_active;
+    bool tp_movement = (sys_info_1 & IQS5XX_TP_MOVEMENT) != 0;
+    bool pointer_movement = num_fingers == 1 && (tp_movement || rel_x != 0 || rel_y != 0);
+    if (num_fingers != 1 && !was_dragging) {
+        iqs5xx_motion_reset(&data->motion);
+    }
+
+    if (was_dragging) {
+        struct iqs5xx_finger fingers[IQS5XX_DRAG_FINGERS] = {0};
+
+        if (num_fingers > 1) {
+            iqs5xx_read_fingers(&touch_data[IQS5XX_TOUCH_DATA_SIZE], fingers);
+            iqs5xx_motion_track_fingers(data->fingers, fingers, &rel_x, &rel_y);
+            pointer_movement = rel_x != 0 || rel_y != 0;
+        } else {
+            memcpy(data->fingers, fingers, sizeof(fingers));
+        }
+
+        // Positions jump while the controller splits or merges touches.
+        if (num_fingers != data->num_fingers) {
+            pointer_movement = false;
+        }
+    }
+
+    bool scroll = config->scroll && !data->tap_drag_active && !data->tap_drag_candidate &&
+                  (gesture_events_1 & IQS5XX_SCROLL) != 0;
+    if (!scroll) {
+        data->scroll_x_acc = 0;
+        data->scroll_y_acc = 0;
+    }
+
+    bool hold_became_active = (gesture_events_0 & IQS5XX_PRESS_AND_HOLD) && !data->active_hold;
+    bool hold_released = !(gesture_events_0 & IQS5XX_PRESS_AND_HOLD) && data->active_hold;
+    bool trackpad_activity = touch_active || touch_ended || pointer_movement || scroll ||
+                             gesture_events_0 != 0 || gesture_events_1 != 0 ||
+                             hold_became_active || hold_released;
+
+    if (trackpad_activity) {
+        iqs5xx_mark_activity(data, now);
+    }
+
+    if (touch_started && num_fingers == 1 && iqs5xx_tap_drag_timeout_active(config, data, now)) {
+        LOG_DBG("IQS5xx tap drag candidate");
+        k_work_cancel_delayable(&data->tap_click_work);
+        data->tap_drag_candidate = true;
+        data->tap_drag_x_acc = 0;
+        data->tap_drag_y_acc = 0;
+    }
+
+    if (data->tap_drag_candidate && pointer_movement) {
+        data->tap_drag_x_acc += rel_x;
+        data->tap_drag_y_acc += rel_y;
+    }
+
+    if (data->tap_drag_candidate &&
+        abs(data->tap_drag_x_acc) + abs(data->tap_drag_y_acc) >= config->stationary_threshold) {
+        LOG_DBG("IQS5xx tap drag started");
+        // Press before replaying the held-back motion so the drag starts where the finger landed.
+        rel_x = data->tap_drag_x_acc;
+        rel_y = data->tap_drag_y_acc;
+        iqs5xx_clear_pending_tap(data);
+        k_work_cancel_delayable(&data->button_release_work);
+        iqs5xx_release_buttons(data);
+        input_report_key(dev, LEFT_BUTTON_CODE, 1, true, K_FOREVER);
+        data->tap_drag_active = true;
+        memset(data->fingers, 0, sizeof(data->fingers));
+    } else if (data->tap_drag_candidate) {
+        pointer_movement = false;
+    }
+
+    if (touch_active) {
+        k_work_cancel_delayable(&data->drag_release_work);
+    } else {
+        iqs5xx_schedule_drag_release(data);
+    }
+
+    if (data->suppress_next_single_tap &&
+        now - data->suppress_single_tap_ms > IQS5XX_TAP_DRAG_SUPPRESS_MS) {
+        data->suppress_next_single_tap = false;
+    }
+
+    if (data->suppress_next_single_tap && (gesture_events_0 & IQS5XX_SINGLE_TAP)) {
+        LOG_DBG("IQS5xx suppressed tap after drag");
+        data->suppress_next_single_tap = false;
+    } else if (touch_ended && data->tap_drag_candidate &&
+               !(gesture_events_0 & IQS5XX_SINGLE_TAP)) {
+        data->tap_drag_candidate = false;
+        k_work_schedule_for_queue(&iqs5xx_workqueue, &data->tap_click_work,
+                                  K_MSEC(IQS5XX_TAP_DRAG_SUPPRESS_MS));
+    } else if (!data->tap_drag_active && hold_became_active) {
+        LOG_INF("Hold became active");
+        input_report_key(dev, LEFT_BUTTON_CODE, 1, true, K_FOREVER);
+        data->active_hold = true;
+    } else if (!data->tap_drag_active && hold_released) {
+        LOG_INF("Hold became inactive");
+        input_report_key(dev, LEFT_BUTTON_CODE, 0, true, K_FOREVER);
+        data->active_hold = false;
+    } else if (!data->tap_drag_active && config->one_finger_tap &&
+               (gesture_events_0 & IQS5XX_SINGLE_TAP)) {
+        LOG_DBG("IQS5xx one-finger tap");
+        if (config->tap_drag) {
+            if (data->pending_tap) {
+                iqs5xx_clear_pending_tap(data);
+                iqs5xx_report_double_click(data, LEFT_BUTTON_CODE);
+            } else {
+                data->pending_tap = true;
+                data->tap_drag_candidate = false;
+                data->last_tap_ms = now;
+                k_work_schedule_for_queue(&iqs5xx_workqueue, &data->tap_click_work,
+                                          K_MSEC(config->tap_drag_timeout_ms));
+            }
+        } else {
+            iqs5xx_report_click(data, LEFT_BUTTON_CODE);
+        }
+    } else if (!data->tap_drag_active && config->two_finger_tap &&
+               (gesture_events_1 & IQS5XX_TWO_FINGER_TAP)) {
+        LOG_DBG("IQS5xx two-finger tap");
+        iqs5xx_clear_pending_tap(data);
+        iqs5xx_report_click(data, RIGHT_BUTTON_CODE);
+    }
+
+    if (scroll) {
+        LOG_DBG("IQS5xx scroll fingers=%u rel=(%d,%d)", num_fingers, rel_x, rel_y);
+        (void)iqs5xx_report_scroll(config, data, rel_x, rel_y);
+    } else if (pointer_movement) {
+        const bool dragging = data->tap_drag_active ||
+                              (zmk_hid_get_mouse_report()->body.buttons & LEFT_BUTTON_BIT) != 0;
+
+        iqs5xx_motion_apply(dragging ? &config->drag_motion : &config->motion, &data->motion, now,
+                            &rel_x, &rel_y);
+        if (rel_x != 0 || rel_y != 0) {
+            LOG_DBG("IQS5xx move rel=(%d,%d)", rel_x, rel_y);
+            input_report_rel(dev, INPUT_REL_X, rel_x, false, K_FOREVER);
+            input_report_rel(dev, INPUT_REL_Y, rel_y, true, K_FOREVER);
+        }
+    }
+
+    data->touch_active = touch_active;
+    data->num_fingers = num_fingers;
+
+    // End communication window. An open window would return the same frame again, so retry once.
+    if (iqs5xx_end_comm_window(dev) < 0) {
+        k_usleep(IQS5XX_I2C_RETRY_DELAY_US);
+        (void)iqs5xx_end_comm_window(dev);
+    }
+}
+
+static void iqs5xx_work_handler(struct k_work *work) {
+    iqs5xx_process_frame(CONTAINER_OF(work, struct iqs5xx_data, work));
+}
+
+static void iqs5xx_activity_work_handler(struct k_work *work) {
+    iqs5xx_mark_activity(CONTAINER_OF(work, struct iqs5xx_data, activity_work), k_uptime_get_32());
+}
+
+static void iqs5xx_poll_work_handler(struct k_work *work) {
+    struct k_work_delayable *dwork = k_work_delayable_from_work(work);
+    struct iqs5xx_data *data = CONTAINER_OF(dwork, struct iqs5xx_data, poll_work);
+    const struct iqs5xx_config *config = data->dev->config;
+    uint32_t now = k_uptime_get_32();
+
+    if (iqs5xx_should_pause_polling(data, now)) {
+        data->poll_paused = true;
+        LOG_INF("IQS5xx polling paused after %u ms idle", config->idle_suspend_timeout_ms);
+        return;
+    }
+
+    iqs5xx_process_frame(data);
+    k_work_reschedule_for_queue(&iqs5xx_workqueue, &data->poll_work,
+                                K_MSEC(data->touch_active ? config->touch_poll_interval_ms
+                                                          : config->poll_interval_ms));
+}
+
+static void iqs5xx_rdy_handler(const struct device *port, struct gpio_callback *cb,
+                               gpio_port_pins_t pins) {
+    ARG_UNUSED(port);
+    ARG_UNUSED(pins);
+
+    struct iqs5xx_data *data = CONTAINER_OF(cb, struct iqs5xx_data, rdy_cb);
+
+    k_work_submit_to_queue(&iqs5xx_workqueue, &data->work);
+}
+
+static int iqs5xx_activity_listener(const zmk_event_t *eh) {
+    const struct zmk_position_state_changed *ev = as_zmk_position_state_changed(eh);
+    const struct zmk_activity_state_changed *activity_ev = as_zmk_activity_state_changed(eh);
+    struct iqs5xx_data *data = iqs5xx_polling_data;
+
+    if (data == NULL) {
+        return ZMK_EV_EVENT_BUBBLE;
+    }
+
+    if (activity_ev != NULL) {
+        if (activity_ev->state == ZMK_ACTIVITY_ACTIVE) {
+            k_work_submit_to_queue(&iqs5xx_workqueue, &data->activity_work);
+        }
+        return ZMK_EV_EVENT_BUBBLE;
+    }
+
+    if (ev == NULL) {
+        return ZMK_EV_EVENT_BUBBLE;
+    }
+
+    k_work_submit_to_queue(&iqs5xx_workqueue, &data->activity_work);
+
+    return ZMK_EV_EVENT_BUBBLE;
+}
+
+ZMK_LISTENER(iqs5xx_activity, iqs5xx_activity_listener);
+ZMK_SUBSCRIPTION(iqs5xx_activity, zmk_activity_state_changed);
+ZMK_SUBSCRIPTION(iqs5xx_activity, zmk_position_state_changed);
+
+static int iqs5xx_wait_for_app_address(const struct device *dev, uint8_t *version, size_t len) {
+    const struct iqs5xx_config *config = dev->config;
+    uint16_t interval_ms = config->startup_probe_interval_ms;
+    uint16_t timeout_ms = config->startup_probe_timeout_ms;
+    int ret = -ETIMEDOUT;
+
+    if (interval_ms == 0) {
+        interval_ms = 250;
+    }
+
+    for (uint16_t elapsed = 0; elapsed <= timeout_ms; elapsed += interval_ms) {
+        ret = iqs5xx_read_block(dev, IQS5XX_PRODUCT_NUMBER, version, len);
+        if (ret == 0) {
+            return 0;
+        }
+
+        if (elapsed == 0 || ((elapsed % 1000) == 0)) {
+            LOG_WRN("IQS5xx app address 0x%02x probe failed at %u ms: %d", config->i2c.addr,
+                    elapsed, ret);
+        }
+
+        k_msleep(interval_ms);
+    }
+
+    return ret < 0 ? ret : -ETIMEDOUT;
+}
+
+static int iqs5xx_exit_bootloader_if_present(const struct device *dev) {
+    const struct iqs5xx_config *config = dev->config;
+    uint16_t bl_addr = config->i2c.addr ^ IQS5XX_BL_ADDR_XOR;
+    uint8_t bl_version[2];
+    int ret;
+
+    ret = iqs5xx_bl_read_cmd(config, bl_addr, IQS5XX_BL_CMD_VERSION, bl_version, sizeof(bl_version));
+    if (ret < 0) {
+        return ret;
+    }
+
+    LOG_WRN("IQS5xx responded at bootloader address 0x%02x version %u.%u; exiting bootloader",
+            bl_addr, bl_version[0], bl_version[1]);
+
+    ret = iqs5xx_bl_write_cmd(config, bl_addr, IQS5XX_BL_CMD_EXIT, 0);
+    if (ret < 0) {
+        LOG_ERR("Failed to exit IQS5xx bootloader at 0x%02x: %d", bl_addr, ret);
+        return ret;
+    }
+
+    k_msleep(250);
+    return 0;
+}
+
+static int iqs5xx_setup_device(const struct device *dev) {
+    const struct iqs5xx_config *config = dev->config;
+    uint8_t version[6];
+    int ret;
+
+    ret = iqs5xx_wait_for_app_address(dev, version, sizeof(version));
+    if (ret < 0) {
+        if (iqs5xx_exit_bootloader_if_present(dev) == 0) {
+            ret = iqs5xx_wait_for_app_address(dev, version, sizeof(version));
+            if (ret == 0) {
+                goto app_ready;
+            }
+        }
+
+        LOG_ERR("IQS5xx app address 0x%02x did not respond within %u ms: %d", config->i2c.addr,
+                config->startup_probe_timeout_ms, ret);
+        return ret;
+    }
+
+app_ready:
+    LOG_INF("IQS5xx product %u project %u version %u.%u",
+            (uint16_t)((version[0] << 8) | version[1]),
+            (uint16_t)((version[2] << 8) | version[3]), version[4], version[5]);
+
+    return iqs5xx_configure(dev);
+}
+
 static int iqs5xx_init(const struct device *dev) {
     const struct iqs5xx_config *config = dev->config;
     struct iqs5xx_data *data = dev->data;
@@ -818,9 +958,11 @@ static int iqs5xx_init(const struct device *dev) {
     data->last_activity_ms = k_uptime_get_32();
     data->poll_paused = false;
     k_work_init(&data->work, iqs5xx_work_handler);
+    k_work_init(&data->activity_work, iqs5xx_activity_work_handler);
     k_work_init_delayable(&data->poll_work, iqs5xx_poll_work_handler);
     k_work_init_delayable(&data->button_release_work, iqs5xx_button_release_work_handler);
     k_work_init_delayable(&data->tap_click_work, iqs5xx_tap_click_work_handler);
+    k_work_init_delayable(&data->drag_release_work, iqs5xx_drag_release_work_handler);
     k_work_init_delayable(&data->firmware_program_work, iqs5xx_firmware_program_work_handler);
 
     // Configure reset GPIO if available.
@@ -897,7 +1039,8 @@ static int iqs5xx_init(const struct device *dev) {
 
     if (!config->rdy_gpio.port) {
         iqs5xx_polling_data = data;
-        k_work_schedule(&data->poll_work, K_MSEC(config->poll_interval_ms));
+        k_work_schedule_for_queue(&iqs5xx_workqueue, &data->poll_work,
+                                  K_MSEC(config->poll_interval_ms));
     }
 
     LOG_INF("IQS5xx trackpad initialized");
@@ -920,6 +1063,7 @@ static int iqs5xx_init(const struct device *dev) {
         .natural_scroll_y = DT_INST_PROP(n, natural_scroll_y),                                        \
         .press_and_hold_time = DT_INST_PROP_OR(n, press_and_hold_time, 250),                         \
         .tap_drag_timeout_ms = DT_INST_PROP_OR(n, tap_drag_timeout_ms, 300),                         \
+        .tap_drag_release_ms = DT_INST_PROP(n, tap_drag_release_ms),                                  \
         .switch_xy = DT_INST_PROP(n, switch_xy),                                                      \
         .flip_x = DT_INST_PROP(n, flip_x),                                                            \
         .flip_y = DT_INST_PROP(n, flip_y),                                                            \
@@ -929,9 +1073,25 @@ static int iqs5xx_init(const struct device *dev) {
         .startup_probe_timeout_ms = DT_INST_PROP_OR(n, startup_probe_timeout_ms, 2000),              \
         .startup_probe_interval_ms = DT_INST_PROP_OR(n, startup_probe_interval_ms, 250),             \
         .poll_interval_ms = DT_INST_PROP_OR(n, poll_interval_ms, 12),                                \
+        .touch_poll_interval_ms = DT_INST_PROP_OR(n, touch_poll_interval_ms,                          \
+                                                  DT_INST_PROP(n, poll_interval_ms)),                 \
         .idle_suspend_timeout_ms = DT_INST_PROP_OR(n, idle_suspend_timeout_ms, 300000),              \
         .scroll_divisor = DT_INST_PROP_OR(n, scroll_divisor, 24),                                    \
-        .movement_divisor = DT_INST_PROP_OR(n, movement_divisor, 1),                                 \
+        .motion = {                                                                                   \
+            .gain_min = DT_INST_PROP(n, pointer_gain_min),                                            \
+            .gain_max = DT_INST_PROP(n, pointer_gain_max),                                            \
+            .speed_min = DT_INST_PROP(n, pointer_speed_min),                                          \
+            .speed_max = DT_INST_PROP(n, pointer_speed_max),                                          \
+            .divisor = DT_INST_PROP_OR(n, movement_divisor, 1),                                       \
+        },                                                                                            \
+        .drag_motion = {                                                                              \
+            .gain_min = DT_INST_PROP(n, pointer_gain_min),                                            \
+            .gain_max = DT_INST_PROP_OR(n, pointer_drag_gain_max,                                     \
+                                        DT_INST_PROP(n, pointer_gain_max)),                           \
+            .speed_min = DT_INST_PROP(n, pointer_speed_min),                                          \
+            .speed_max = DT_INST_PROP(n, pointer_speed_max),                                          \
+            .divisor = DT_INST_PROP_OR(n, movement_divisor, 1),                                       \
+        },                                                                                            \
         .program_firmware = DT_INST_PROP(n, program_firmware),                                       \
         .force_firmware_update = DT_INST_PROP(n, force_firmware_update),                             \
         .firmware_program_delay_ms = DT_INST_PROP_OR(n, firmware_program_delay_ms, 5000),             \

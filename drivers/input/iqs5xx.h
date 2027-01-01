@@ -4,10 +4,16 @@
 #include <zephyr/dt-bindings/input/input-event-codes.h>
 #include <zephyr/kernel.h>
 
+#include "iqs5xx_motion.h"
+
 #define IQS5XX_PRODUCT_NUMBER 0x0000
 #define IQS5XX_NUM_FINGERS 0x0011
 #define IQS5XX_TOUCH_DATA_START 0x000D
-#define IQS5XX_TOUCH_DATA_SIZE 44
+#define IQS5XX_TOUCH_DATA_SIZE 9
+// Each finger adds absolute X, absolute Y, touch strength (2 bytes each) and area (1 byte).
+#define IQS5XX_FINGER_DATA_SIZE 7
+#define IQS5XX_DRAG_DATA_SIZE                                                                      \
+    (IQS5XX_TOUCH_DATA_SIZE + IQS5XX_DRAG_FINGERS * IQS5XX_FINGER_DATA_SIZE)
 #define IQS5XX_REL_X 0x0012          // 2 bytes.
 #define IQS5XX_REL_Y 0x0014          // 2 bytes.
 #define IQS5XX_ABS_X 0x0016          // 2 bytes.
@@ -145,6 +151,7 @@ struct iqs5xx_config {
     bool tap_drag;
     uint16_t press_and_hold_time;
     uint16_t tap_drag_timeout_ms;
+    uint16_t tap_drag_release_ms;
 
     // Scrolling configuration.
     bool scroll;
@@ -163,9 +170,11 @@ struct iqs5xx_config {
     uint16_t startup_probe_timeout_ms;
     uint16_t startup_probe_interval_ms;
     uint16_t poll_interval_ms;
+    uint16_t touch_poll_interval_ms;
     uint32_t idle_suspend_timeout_ms;
     uint16_t scroll_divisor;
-    uint16_t movement_divisor;
+    struct iqs5xx_motion_config motion;
+    struct iqs5xx_motion_config drag_motion;
 
     bool program_firmware;
     bool force_firmware_update;
@@ -178,9 +187,11 @@ struct iqs5xx_data {
     const struct device *dev;
     struct gpio_callback rdy_cb;
     struct k_work work;
+    struct k_work activity_work;
     struct k_work_delayable poll_work;
     struct k_work_delayable button_release_work;
     struct k_work_delayable tap_click_work;
+    struct k_work_delayable drag_release_work;
     struct k_work_delayable firmware_program_work;
     // TODO: Pack flags into a bitfield to save space.
     bool initialized;
@@ -188,6 +199,8 @@ struct iqs5xx_data {
     uint8_t buttons_pressed;
     bool active_hold;
     bool touch_active;
+    uint8_t num_fingers;
+    struct iqs5xx_finger fingers[IQS5XX_DRAG_FINGERS];
     bool pending_tap;
     bool tap_drag_candidate;
     bool tap_drag_active;
@@ -198,6 +211,7 @@ struct iqs5xx_data {
     uint32_t last_activity_ms;
     int16_t tap_drag_x_acc;
     int16_t tap_drag_y_acc;
+    struct iqs5xx_motion_state motion;
     // Scroll accumulators.
     int16_t scroll_x_acc;
     int16_t scroll_y_acc;

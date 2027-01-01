@@ -33,6 +33,14 @@ properties:
     description: "Maximum delay after a one finger tap where a second touch starts a left-button drag"
     default: 300
 
+  tap-drag-release-ms:
+    type: int
+    description: |
+      How long the left button stays held after the last finger leaves the
+      trackpad during a tap drag. Touching again within this time continues the
+      drag.
+    default: 100
+
   scroll:
     type: boolean
     description: "Register and report scroll gestures, both vertical and horizontal scroll is supported"
@@ -98,6 +106,13 @@ properties:
       that only route I2C to the IQS5xx and cannot use interrupt-driven updates.
     default: 12
 
+  touch-poll-interval-ms:
+    type: int
+    description: |
+      Delay between the end of one read and the next while a finger is on the
+      trackpad. Defaults to poll-interval-ms. Values shorter than the IQS5xx
+      active report rate make the controller stretch the I2C clock.
+
   idle-suspend-timeout-ms:
     type: int
     description: |
@@ -117,6 +132,38 @@ properties:
       Relative-motion divisor for pointer movement. Higher values make cursor
       movement slower. A value of 1 reports raw IQS5xx relative movement.
     default: 1
+
+  pointer-gain-min:
+    type: int
+    description: |
+      Pointer gain in percent at or below pointer-speed-min, applied together
+      with movement-divisor. Set equal to pointer-gain-max to disable
+      acceleration.
+    default: 100
+
+  pointer-gain-max:
+    type: int
+    description: |
+      Pointer gain in percent at or above pointer-speed-max.
+    default: 100
+
+  pointer-drag-gain-max:
+    type: int
+    description: |
+      Replaces pointer-gain-max while the left button is held, to make text
+      selection and dragging more precise. Defaults to pointer-gain-max.
+
+  pointer-speed-min:
+    type: int
+    description: |
+      Finger speed, in trackpad units per second, where the gain starts to rise.
+    default: 500
+
+  pointer-speed-max:
+    type: int
+    description: |
+      Finger speed, in trackpad units per second, where the gain stops rising.
+    default: 8000
 
   program-firmware:
     type: boolean
