@@ -7,19 +7,23 @@
 #include "iqs5xx_motion.h"
 
 #define IQS5XX_PRODUCT_NUMBER 0x0000
+#define IQS5XX_PREVIOUS_CYCLE_TIME 0x000C
 #define IQS5XX_NUM_FINGERS 0x0011
-#define IQS5XX_TOUCH_DATA_START 0x000D
-#define IQS5XX_TOUCH_DATA_SIZE 9
-// Each finger adds absolute X, absolute Y, touch strength (2 bytes each) and area (1 byte).
-#define IQS5XX_FINGER_DATA_SIZE 7
-#define IQS5XX_DRAG_DATA_SIZE                                                                      \
-    (IQS5XX_TOUCH_DATA_SIZE + IQS5XX_DRAG_FINGERS * IQS5XX_FINGER_DATA_SIZE)
 #define IQS5XX_REL_X 0x0012          // 2 bytes.
 #define IQS5XX_REL_Y 0x0014          // 2 bytes.
 #define IQS5XX_ABS_X 0x0016          // 2 bytes.
 #define IQS5XX_ABS_Y 0x0018          // 2 bytes.
 #define IQS5XX_TOUCH_STRENGTH 0x001A // 2 bytes.
 #define IQS5XX_TOUCH_AREA 0x001C
+
+// Read through relative Y in one transfer. Drags also need the absolute finger records.
+#define IQS5XX_TOUCH_DATA_START IQS5XX_PREVIOUS_CYCLE_TIME
+#define IQS5XX_FRAME_OFFSET(reg) ((reg) - IQS5XX_TOUCH_DATA_START)
+#define IQS5XX_TOUCH_DATA_SIZE IQS5XX_FRAME_OFFSET(IQS5XX_ABS_X)
+// Each finger adds absolute X, absolute Y, touch strength (2 bytes each) and area (1 byte).
+#define IQS5XX_FINGER_DATA_SIZE 7
+#define IQS5XX_DRAG_DATA_SIZE                                                                      \
+    (IQS5XX_TOUCH_DATA_SIZE + IQS5XX_DRAG_FINGERS * IQS5XX_FINGER_DATA_SIZE)
 
 #define IQS5XX_BOOTLOADER_STATUS 0x0006
 

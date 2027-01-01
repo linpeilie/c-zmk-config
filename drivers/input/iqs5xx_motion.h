@@ -65,11 +65,11 @@ static inline int16_t iqs5xx_motion_scale(int32_t delta, int32_t gain, int32_t s
     return (int16_t)(out > INT16_MAX ? INT16_MAX : out < INT16_MIN ? INT16_MIN : out);
 }
 
-// Applies speed-dependent gain to one frame and carries the sub-count remainder to the next one.
-static inline void iqs5xx_motion_apply(const struct iqs5xx_motion_config *cfg,
-                                       struct iqs5xx_motion_state *state, uint32_t now_ms,
-                                       int16_t *x, int16_t *y) {
-    uint32_t dt = state->active ? now_ms - state->last_ms : IQS5XX_MOTION_MAX_DT_MS;
+// Return the interval used for this sample so debug logs can distinguish it from the raw times.
+static inline uint32_t iqs5xx_motion_apply(const struct iqs5xx_motion_config *cfg,
+                                           struct iqs5xx_motion_state *state, uint32_t now_ms,
+                                           uint16_t first_dt_ms, int16_t *x, int16_t *y) {
+    uint32_t dt = state->active ? now_ms - state->last_ms : first_dt_ms;
     // A long gap breaks velocity continuity, but not the sub-counts of the same touch.
     bool continuous = state->active && dt <= IQS5XX_MOTION_MAX_DT_MS;
     int32_t scale = 100 * (cfg->divisor ? cfg->divisor : 1);
@@ -82,7 +82,15 @@ static inline void iqs5xx_motion_apply(const struct iqs5xx_motion_config *cfg,
 
     int32_t speed = iqs5xx_motion_length(*x, *y) * 1000 / (int32_t)dt;
 
-    state->speed = continuous ? (state->speed + speed) / 2 : speed;
+    if (!continuous || state->speed == 0) {
+        // Initial contact often reports zero. Seed the filter with the first actual movement.
+        state->speed = speed;
+    } else if (speed < state->speed) {
+        // Give fine corrections after a flick more weight than the preceding fast samples.
+        state->speed = (state->speed + 3 * speed) / 4;
+    } else {
+        state->speed = (state->speed + speed) / 2;
+    }
     state->last_ms = now_ms;
     state->active = true;
 
@@ -90,6 +98,7 @@ static inline void iqs5xx_motion_apply(const struct iqs5xx_motion_config *cfg,
 
     *x = iqs5xx_motion_scale(*x, gain, scale, &state->rem_x);
     *y = iqs5xx_motion_scale(*y, gain, scale, &state->rem_y);
+    return dt;
 }
 
 #define IQS5XX_DRAG_FINGERS 2

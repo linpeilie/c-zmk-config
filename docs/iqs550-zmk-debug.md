@@ -54,8 +54,22 @@ IQS5xx scroll fingers=... rel=(...)
 如果没有 movement 日志，但有初始化成功：
 
 - IQS550 正在被读到，但没有上报触摸事件。确认触控板表面有覆盖材料。
-- 先保持 `movement-divisor = <1>`，避免被缩放到 0。
-- 如果没有接 RDY，这块 Futaba PCB 使用 polling mode，`poll-interval-ms = <12>` 是默认值；可试 `<8>`, `<20>`, `<30>`。
+- 确认调试固件启用了 `CONFIG_INPUT_LOG_LEVEL_DBG=y`。即使缩放后的位移为 0，也可以在日志里检查原始位移。
+- 这块 Futaba PCB 没有接 RDY。当前空闲时的轮询延迟为 `poll-interval-ms = <20>`，触摸时为 `touch-poll-interval-ms = <13>`。两者都不包含 I²C 传输和调度耗时。
+
+## 检查指针起步和减速
+
+`futaba_debug` 启用了 `CONFIG_INPUT_LOG_LEVEL_DBG`。在 USB 串口里搜索 `IQS5xx move`，对比快速起步、减速微调和停顿后重新移动的记录。以下是按 15 ms 周期回放的示例。
+
+```text
+IQS5xx move rel=(108,0) raw=(120,0) host_ms=0 cycle_ms=15 rr_missed=0 dt_ms=15 speed=8000
+```
+
+- `raw` 是增益计算前的位移，`rel` 是缩放后的位移。两个轴都为 0 时不会发送鼠标移动事件。
+- `host_ms` 是主控两次有效指针采样的间隔。首帧没有历史记录时显示 0。
+- `cycle_ms` 是芯片报告的上一周期时长。`rr_missed=1` 表示芯片未达到配置的报告速率，详见 [IQS5xx-B000 手册第 4.1.1 节](https://www.azoteq.com/images/stories/pdf/iqs5xx-b000_trackpad_datasheet.pdf#page=20)。
+- `dt_ms` 是测速实际采用的间隔。首帧在 `rr_missed=0` 且芯片周期为 5–49 ms 时使用该周期，否则采用 `touch-poll-interval-ms`。后续采用主控间隔，计算时限制在 5–50 ms。
+- `speed` 是平滑后的速度，单位为触控板位移单位每秒。起步时直接采用第一次非零速度。加速时新样本占 50%，减速时占 75%。主控间隔超过 50 ms 时不沿用上一帧速度。
 
 ## 正常固件注意事项
 

@@ -60,13 +60,6 @@ static int iqs5xx_write_reg16(const struct device *dev, uint16_t reg, uint16_t v
     return i2c_write_dt(&config->i2c, buf, sizeof(buf));
 }
 
-static int iqs5xx_read_reg8(const struct device *dev, uint16_t reg, uint8_t *val) {
-    const struct iqs5xx_config *config = dev->config;
-    uint8_t reg_buf[2] = {reg >> 8, reg & 0xFF};
-
-    return i2c_write_read_dt(&config->i2c, reg_buf, sizeof(reg_buf), val, 1);
-}
-
 static int iqs5xx_read_block(const struct device *dev, uint16_t reg, uint8_t *data, size_t len) {
     const struct iqs5xx_config *config = dev->config;
     uint8_t reg_buf[2] = {reg >> 8, reg & 0xFF};
@@ -653,12 +646,14 @@ static void iqs5xx_process_frame(struct iqs5xx_data *data) {
 
     data->last_touch_read_error = 0;
 
-    const uint8_t gesture_events_0 = touch_data[0];
-    const uint8_t gesture_events_1 = touch_data[1];
-    const uint8_t sys_info_0 = touch_data[2];
-    const uint8_t num_fingers = touch_data[4];
-    int16_t rel_x = iqs5xx_be16s(&touch_data[5]);
-    int16_t rel_y = iqs5xx_be16s(&touch_data[7]);
+    const uint8_t cycle_ms = touch_data[IQS5XX_FRAME_OFFSET(IQS5XX_PREVIOUS_CYCLE_TIME)];
+    const uint8_t gesture_events_0 = touch_data[IQS5XX_FRAME_OFFSET(IQS5XX_GESTURE_EVENTS_0)];
+    const uint8_t gesture_events_1 = touch_data[IQS5XX_FRAME_OFFSET(IQS5XX_GESTURE_EVENTS_1)];
+    const uint8_t sys_info_0 = touch_data[IQS5XX_FRAME_OFFSET(IQS5XX_SYSTEM_INFO_0)];
+    const uint8_t sys_info_1 = touch_data[IQS5XX_FRAME_OFFSET(IQS5XX_SYSTEM_INFO_1)];
+    const uint8_t num_fingers = touch_data[IQS5XX_FRAME_OFFSET(IQS5XX_NUM_FINGERS)];
+    int16_t rel_x = iqs5xx_be16s(&touch_data[IQS5XX_FRAME_OFFSET(IQS5XX_REL_X)]);
+    int16_t rel_y = iqs5xx_be16s(&touch_data[IQS5XX_FRAME_OFFSET(IQS5XX_REL_Y)]);
 
     // ACK_RESET clears SHOW_RESET even if a later configuration write fails.
     bool reset = (sys_info_0 & IQS5XX_SHOW_RESET) != 0;
@@ -801,10 +796,22 @@ static void iqs5xx_process_frame(struct iqs5xx_data *data) {
         const bool dragging = data->tap_drag_active ||
                               (zmk_hid_get_mouse_report()->body.buttons & LEFT_BUTTON_BIT) != 0;
 
-        iqs5xx_motion_apply(dragging ? &config->drag_motion : &config->motion, &data->motion, now,
-                            &rel_x, &rel_y);
+        // The device reports the previous cycle, which can still reflect idle mode at touch-down.
+        // Use it only to seed timing. Subsequent samples use elapsed host time, including stalls.
+        const bool rr_missed = (sys_info_1 & IQS5XX_RR_MISSED) != 0;
+        const bool valid_cycle = !rr_missed && cycle_ms >= IQS5XX_MOTION_MIN_DT_MS &&
+                                 cycle_ms < IQS5XX_MOTION_MAX_DT_MS;
+        const uint16_t first_dt_ms = valid_cycle ? cycle_ms : config->touch_poll_interval_ms;
+        const uint32_t host_ms = data->motion.active ? now - data->motion.last_ms : 0;
+        const int16_t raw_x = rel_x, raw_y = rel_y;
+        const uint32_t dt_ms = iqs5xx_motion_apply(dragging ? &config->drag_motion : &config->motion,
+                                                   &data->motion, now, first_dt_ms, &rel_x, &rel_y);
+        if (raw_x != 0 || raw_y != 0 || touch_started || rr_missed) {
+            LOG_DBG("IQS5xx move rel=(%d,%d) raw=(%d,%d) host_ms=%u cycle_ms=%u "
+                    "rr_missed=%u dt_ms=%u speed=%d",
+                    rel_x, rel_y, raw_x, raw_y, host_ms, cycle_ms, rr_missed, dt_ms, data->motion.speed);
+        }
         if (rel_x != 0 || rel_y != 0) {
-            LOG_DBG("IQS5xx move rel=(%d,%d)", rel_x, rel_y);
             input_report_rel(dev, INPUT_REL_X, rel_x, false, K_FOREVER);
             input_report_rel(dev, INPUT_REL_Y, rel_y, true, K_FOREVER);
         }
