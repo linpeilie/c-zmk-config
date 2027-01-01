@@ -70,6 +70,8 @@ static inline void iqs5xx_motion_apply(const struct iqs5xx_motion_config *cfg,
                                        struct iqs5xx_motion_state *state, uint32_t now_ms,
                                        int16_t *x, int16_t *y) {
     uint32_t dt = state->active ? now_ms - state->last_ms : IQS5XX_MOTION_MAX_DT_MS;
+    // A long gap breaks velocity continuity, but not the sub-counts of the same touch.
+    bool continuous = state->active && dt <= IQS5XX_MOTION_MAX_DT_MS;
     int32_t scale = 100 * (cfg->divisor ? cfg->divisor : 1);
 
     if (dt < IQS5XX_MOTION_MIN_DT_MS) {
@@ -80,7 +82,7 @@ static inline void iqs5xx_motion_apply(const struct iqs5xx_motion_config *cfg,
 
     int32_t speed = iqs5xx_motion_length(*x, *y) * 1000 / (int32_t)dt;
 
-    state->speed = state->active ? (state->speed + speed) / 2 : speed;
+    state->speed = continuous ? (state->speed + speed) / 2 : speed;
     state->last_ms = now_ms;
     state->active = true;
 
