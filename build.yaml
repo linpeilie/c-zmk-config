@@ -27,6 +27,9 @@ include:
     shield: futaba_c
     artifact-name: futaba-c
   - board: nice_nano_v2
+    shield: futabadev
+    artifact-name: futaba-dev
+  - board: nice_nano_v2
     shield: futaba futaba_debug
     snippet: zmk-usb-logging
     artifact-name: futaba_debug

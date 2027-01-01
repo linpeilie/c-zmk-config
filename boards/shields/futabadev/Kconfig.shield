@@ -1,0 +1,2 @@
+config SHIELD_FUTABADEV
+    def_bool $(shields_list_contains,futabadev)
