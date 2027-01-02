@@ -189,6 +189,11 @@ struct iqs5xx_config {
 
 struct iqs5xx_data {
     const struct device *dev;
+#ifdef CONFIG_FUTABA_CONSOLE
+    struct iqs5xx_config live;
+    uint16_t tap_button, two_tap_button;
+    bool resolution_checked;
+#endif
     struct gpio_callback rdy_cb;
     struct k_work activity_work;
     struct k_work_delayable frame_work;

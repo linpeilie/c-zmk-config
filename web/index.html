@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Futaba 控制中心</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div id="futaba" lang="zh-CN">
+      <div class="fu-shell">
+        <aside>
+          <div class="fu-device">
+            <div id="fu-mini"></div>
+            <div class="fu-name">
+              <strong>Futaba Dev</strong>
+              <div class="fu-line">
+                <button data-do="connect" id="fu-connect"></button
+                ><span class="fu-bat"
+                  ><svg viewBox="0 0 29 14" width="24" height="13" aria-hidden="true">
+                    <rect
+                      x="1"
+                      y="1"
+                      width="24"
+                      height="12"
+                      rx="3.5"
+                      stroke="currentColor"
+                      fill="none"
+                      stroke-width="1.2"
+                    />
+                    <rect x="3" y="3" id="fu-charge" width="0" height="8" rx="2" fill="currentColor" />
+                    <path d="M27 5v4q3-2 0-4" fill="currentColor" /></svg
+                  ><span id="fu-percent"></span
+                ></span>
+              </div>
+            </div>
+          </div>
+          <nav aria-label="控制台页面"></nav>
+        </aside>
+        <main>
+          <div class="fu-heading">
+            <h1>指针调节</h1>
+            <div class="fu-pick">
+              <select id="fu-slot" aria-label="当前板载预设"></select
+              ><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
+                <path
+                  d="M5 6l3-3 3 3m-6 4 3 3 3-3"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-linecap="round"
+                  stroke-width="1.65"
+                />
+              </svg>
+            </div>
+          </div>
+          <div id="fu-alert" role="alert" hidden></div>
+          <div id="fu-screen"></div>
+          <div id="fu-actions">
+            <div class="fu-line">
+              <span id="fu-state" role="status" aria-live="polite"></span
+              ><button class="fu-plain" data-do="default">恢复默认</button>
+            </div>
+            <div class="fu-line">
+              <button data-do="undo">撤销试调</button
+              ><button class="fu-main" data-do="save">保存到键盘</button>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+
+    <input id="preset-file" type="file" accept=".json,application/json" hidden />
+    <script src="protocol.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

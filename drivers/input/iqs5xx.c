@@ -22,6 +22,9 @@
 
 #include "iqs5xx.h"
 #include "iqs5xx_gr_trackpad65_fw.h"
+#ifdef CONFIG_FUTABA_CONSOLE
+#include "futaba_console.h"
+#endif
 
 LOG_MODULE_REGISTER(iqs5xx, CONFIG_INPUT_LOG_LEVEL);
 
@@ -30,13 +33,39 @@ LOG_MODULE_REGISTER(iqs5xx, CONFIG_INPUT_LOG_LEVEL);
 #define IQS5XX_I2C_RETRY_DELAY_US 300
 #define IQS5XX_I2C_RETRY_WINDOW_MS 10
 #define IQS5XX_RECONFIGURE_RETRY_MS 250
-#define IQS5XX_WORKQUEUE_STACK_SIZE 1536
+#define IQS5XX_WORKQUEUE_STACK_SIZE (IS_ENABLED(CONFIG_FUTABA_CONSOLE) ? 2048 : 1536)
 #define IQS5XX_WORKQUEUE_PRIORITY 5
 
 // The IQS5xx can stretch the I2C clock until its next report, so polling must not run on the system
 // workqueue, which also scans the key matrix.
 K_THREAD_STACK_DEFINE(iqs5xx_workqueue_stack, IQS5XX_WORKQUEUE_STACK_SIZE);
 static struct k_work_q iqs5xx_workqueue;
+
+#ifdef CONFIG_FUTABA_CONSOLE
+// Keep the original probe/configuration failure visible after automatic recovery.
+static atomic_t startup_probe_error, startup_config_error, recovery_attempts, recovery_error;
+
+void futaba_pad_status(int status[4]) {
+    status[0] = atomic_get(&startup_probe_error);
+    status[1] = atomic_get(&startup_config_error);
+    status[2] = atomic_get(&recovery_attempts);
+    status[3] = atomic_get(&recovery_error);
+}
+
+int futaba_stack_remaining(void) {
+    size_t bytes;
+    return k_thread_stack_space_get(k_work_queue_thread_get(&iqs5xx_workqueue), &bytes)
+               ? -1 : (int)bytes;
+}
+#endif
+
+static uint16_t iqs5xx_tap_button(const struct iqs5xx_data *data, bool two) {
+#ifdef CONFIG_FUTABA_CONSOLE
+    return two ? data->two_tap_button : data->tap_button;
+#else
+    return two ? RIGHT_BUTTON_CODE : LEFT_BUTTON_CODE;
+#endif
+}
 
 static int iqs5xx_workqueue_init(void) {
     static const struct k_work_queue_config queue_config = {.name = "IQS5xx"};
@@ -376,7 +405,7 @@ static void iqs5xx_tap_click_work_handler(struct k_work *work) {
     data->pending_tap = false;
     data->tap_drag_candidate = false;
     data->last_tap_ms = 0;
-    iqs5xx_report_click(data, LEFT_BUTTON_CODE);
+    iqs5xx_report_click(data, iqs5xx_tap_button(data, false));
 }
 
 static void iqs5xx_end_tap_drag(struct iqs5xx_data *data) {
@@ -399,7 +428,11 @@ static void iqs5xx_drag_release_work_handler(struct k_work *work) {
 
 // Scheduling is a no-op while a release is pending, so the delay counts from the first lost frame.
 static void iqs5xx_schedule_drag_release(struct iqs5xx_data *data) {
+#ifdef CONFIG_FUTABA_CONSOLE
+    const struct iqs5xx_config *config = &data->live;
+#else
     const struct iqs5xx_config *config = data->dev->config;
+#endif
 
     if (data->tap_drag_active) {
         k_work_schedule_for_queue(&iqs5xx_workqueue, &data->drag_release_work,
@@ -622,15 +655,63 @@ static void iqs5xx_reset_input_state(struct iqs5xx_data *data) {
     iqs5xx_motion_reset(&data->motion);
 }
 
+#ifdef CONFIG_FUTABA_CONSOLE
+// This queue owns live and all delayed clicks. Keep their binding and release
+// timing stable until the previous gesture (including any pending tap) finishes.
+static void iqs5xx_refresh_profile(struct iqs5xx_data *data) {
+    struct ft_profile p;
+    futaba_read_profile(&p);
+    struct iqs5xx_config *c = &data->live;
+    const uint16_t *v = p.value;
+    c->motion.gain_min = c->drag_motion.gain_min = v[FT_LO];
+    c->motion.speed_min = c->drag_motion.speed_min = v[FT_KNEE];
+    c->motion.speed_max = c->drag_motion.speed_max = v[FT_TOP];
+    c->motion.gain_max = v[FT_HI];
+    c->motion.curve_strength = v[FT_MIX];
+    c->drag_motion.gain_max = v[FT_DRAG];
+    if (iqs5xx_has_active_state(data)) {
+        return;
+    }
+    c->tap_drag_timeout_ms = v[FT_TIME];
+    c->tap_drag_release_ms = v[FT_RELEASE];
+    c->scroll_divisor = v[FT_DIV];
+    c->one_finger_tap = v[FT_ONE] != 0;
+    c->two_finger_tap = v[FT_TWO] != 0;
+    data->tap_button = INPUT_BTN_0 + MAX(1, v[FT_ONE]) - 1;
+    data->two_tap_button = INPUT_BTN_0 + MAX(1, v[FT_TWO]) - 1;
+    c->tap_drag = v[FT_HOLD] && c->one_finger_tap;
+    c->scroll = v[FT_SCROLL];
+    c->natural_scroll_x = v[FT_X];
+    c->natural_scroll_y = v[FT_Y];
+}
+#endif
+
 static void iqs5xx_process_frame(struct iqs5xx_data *data) {
     const struct device *dev = data->dev;
-    const struct iqs5xx_config *config = dev->config;
     uint8_t touch_data[IQS5XX_DRAG_DATA_SIZE];
     const bool was_dragging = data->tap_drag_active;
+    bool read_positions = was_dragging;
+#ifdef CONFIG_FUTABA_CONSOLE
+    iqs5xx_refresh_profile(data);
+    const struct iqs5xx_config *config = &data->live;
+    int trace = futaba_trace_mode();
+    read_positions |= trace == 2;
+    struct ft_sample sample = {0};
+#else
+    const struct iqs5xx_config *config = dev->config;
+#endif
     int ret;
 
     ret = iqs5xx_read_touch_data(dev, touch_data,
-                                 was_dragging ? IQS5XX_DRAG_DATA_SIZE : IQS5XX_TOUCH_DATA_SIZE);
+                                 read_positions ? IQS5XX_DRAG_DATA_SIZE : IQS5XX_TOUCH_DATA_SIZE);
+#ifdef CONFIG_FUTABA_CONSOLE
+    if (data->needs_reconfigure) {
+        atomic_inc(&recovery_attempts);
+        if (ret < 0) {
+            atomic_set(&recovery_error, ret);
+        }
+    }
+#endif
     if (ret < 0) {
         uint32_t now = k_uptime_get_32();
         if (ret != data->last_touch_read_error ||
@@ -658,13 +739,21 @@ static void iqs5xx_process_frame(struct iqs5xx_data *data) {
     // ACK_RESET clears SHOW_RESET even if a later configuration write fails.
     bool reset = (sys_info_0 & IQS5XX_SHOW_RESET) != 0;
     if (reset || data->needs_reconfigure) {
+#ifdef CONFIG_FUTABA_CONSOLE
+        data->resolution_checked = false;
+        futaba_resolution(0, 0);
+#endif
         if (!data->needs_reconfigure) {
             LOG_INF("Device reset detected");
             iqs5xx_reset_input_state(data);
             // Allow a full idle interval for recovery. Retries alone must not keep polling awake.
             iqs5xx_mark_activity(data, k_uptime_get_32());
         }
-        data->needs_reconfigure = iqs5xx_configure(dev, reset) < 0;
+        ret = iqs5xx_configure(dev, reset);
+        data->needs_reconfigure = ret < 0;
+#ifdef CONFIG_FUTABA_CONSOLE
+        atomic_set(&recovery_error, ret);
+#endif
         return;
     }
 
@@ -771,7 +860,7 @@ static void iqs5xx_process_frame(struct iqs5xx_data *data) {
         if (config->tap_drag) {
             if (data->pending_tap) {
                 iqs5xx_clear_pending_tap(data);
-                iqs5xx_report_double_click(data, LEFT_BUTTON_CODE);
+                iqs5xx_report_double_click(data, iqs5xx_tap_button(data, false));
             } else {
                 data->pending_tap = true;
                 data->tap_drag_candidate = false;
@@ -780,13 +869,13 @@ static void iqs5xx_process_frame(struct iqs5xx_data *data) {
                                           K_MSEC(config->tap_drag_timeout_ms));
             }
         } else {
-            iqs5xx_report_click(data, LEFT_BUTTON_CODE);
+            iqs5xx_report_click(data, iqs5xx_tap_button(data, false));
         }
     } else if (!data->tap_drag_active && config->two_finger_tap &&
                (gesture_events_1 & IQS5XX_TWO_FINGER_TAP)) {
         LOG_DBG("IQS5xx two-finger tap");
         iqs5xx_clear_pending_tap(data);
-        iqs5xx_report_click(data, RIGHT_BUTTON_CODE);
+        iqs5xx_report_click(data, iqs5xx_tap_button(data, true));
     }
 
     if (scroll) {
@@ -806,6 +895,14 @@ static void iqs5xx_process_frame(struct iqs5xx_data *data) {
         const int16_t raw_x = rel_x, raw_y = rel_y;
         const uint32_t dt_ms = iqs5xx_motion_apply(dragging ? &config->drag_motion : &config->motion,
                                                    &data->motion, now, first_dt_ms, &rel_x, &rel_y);
+#ifdef CONFIG_FUTABA_CONSOLE
+        sample.dx = raw_x;
+        sample.dy = raw_y;
+        sample.out_x = rel_x;
+        sample.out_y = rel_y;
+        sample.dt = dt_ms;
+        sample.speed = data->motion.speed;
+#endif
         if (raw_x != 0 || raw_y != 0 || touch_started || rr_missed) {
             LOG_DBG("IQS5xx move rel=(%d,%d) raw=(%d,%d) host_ms=%u cycle_ms=%u "
                     "rr_missed=%u dt_ms=%u speed=%d",
@@ -820,11 +917,45 @@ static void iqs5xx_process_frame(struct iqs5xx_data *data) {
     data->touch_active = touch_active;
     data->num_fingers = num_fingers;
 
+#ifdef CONFIG_FUTABA_CONSOLE
+    // IQS5xx X_RES and Y_RES are adjacent big-endian words. Probe only on
+    // entering absolute monitoring. A failed probe must not slow every frame.
+    if (trace != 2) {
+        data->resolution_checked = false;
+    } else if (!data->resolution_checked) {
+        uint8_t size[4];
+        data->resolution_checked = true;
+        if (!iqs5xx_read_block(dev, 0x066E, size, sizeof(size))) {
+            futaba_resolution(iqs5xx_be16s(size), iqs5xx_be16s(size + 2));
+        }
+    }
+#endif
+
     // End communication window. An open window would return the same frame again, so retry once.
     if (iqs5xx_end_comm_window(dev) < 0) {
         k_usleep(IQS5XX_I2C_RETRY_DELAY_US);
         (void)iqs5xx_end_comm_window(dev);
     }
+#ifdef CONFIG_FUTABA_CONSOLE
+    if (trace) {
+        sample.ms = now;
+        sample.cycle = cycle_ms;
+        sample.fingers = num_fingers;
+        sample.flags = (sys_info_1 & IQS5XX_RR_MISSED) != 0;
+        if (trace == 2 && num_fingers) {
+            struct iqs5xx_finger fingers[2];
+            iqs5xx_read_fingers(&touch_data[IQS5XX_TOUCH_DATA_SIZE], fingers);
+            for (int i = 0; i < 2; i++) {
+                if (fingers[i].valid) {
+                    sample.flags |= BIT(i + 1);
+                    sample.x[i] = fingers[i].x;
+                    sample.y[i] = fingers[i].y;
+                }
+            }
+        }
+        futaba_sample(trace, &sample);
+    }
+#endif
 }
 
 static void iqs5xx_activity_work_handler(struct k_work *work) {
@@ -960,6 +1091,9 @@ static int iqs5xx_setup_device(const struct device *dev) {
 
         LOG_ERR("IQS5xx app address 0x%02x did not respond within %u ms: %d", config->i2c.addr,
                 config->startup_probe_timeout_ms, ret);
+#ifdef CONFIG_FUTABA_CONSOLE
+        atomic_set(&startup_probe_error, ret);
+#endif
         return ret;
     }
 
@@ -968,13 +1102,22 @@ app_ready:
             (uint16_t)((version[0] << 8) | version[1]),
             (uint16_t)((version[2] << 8) | version[3]), version[4], version[5]);
 
-    return iqs5xx_configure(dev, false);
+    ret = iqs5xx_configure(dev, false);
+#ifdef CONFIG_FUTABA_CONSOLE
+    atomic_set(&startup_config_error, ret);
+#endif
+    return ret;
 }
 
 static int iqs5xx_init(const struct device *dev) {
     const struct iqs5xx_config *config = dev->config;
     struct iqs5xx_data *data = dev->data;
     int ret;
+
+#ifdef CONFIG_FUTABA_CONSOLE
+    data->live = *config;
+    futaba_defaults(config);
+#endif
 
     if (!i2c_is_ready_dt(&config->i2c)) {
         LOG_ERR("I2C device not ready");
@@ -1057,8 +1200,17 @@ static int iqs5xx_init(const struct device *dev) {
     // Setup device configuration.
     ret = iqs5xx_setup_device(dev);
     if (ret < 0) {
-        LOG_ERR("Failed to setup device: %d", ret);
-        return ret;
+        if (!IS_ENABLED(CONFIG_FUTABA_CONSOLE) || !iqs5xx_uses_polling(config)) {
+            LOG_ERR("Failed to setup device: %d", ret);
+            return ret;
+        }
+
+        // A warm MCU reboot need not reset the separately powered IQS550.
+        // Keep the polling worker alive. Its normal reset path waits for a
+        // valid I2C read, acknowledges SHOW_RESET if set, and retries the
+        // full configuration before allowing any input through.
+        data->needs_reconfigure = true;
+        LOG_WRN("IQS5xx setup deferred to polling worker: %d", ret);
     }
 
     data->initialized = true;
@@ -1069,12 +1221,16 @@ static int iqs5xx_init(const struct device *dev) {
                                   K_MSEC(config->poll_interval_ms));
     }
 
-    LOG_INF("IQS5xx trackpad initialized");
+    if (!data->needs_reconfigure) {
+        LOG_INF("IQS5xx trackpad initialized");
+    }
 
     return 0;
 }
 
 #define IQS5XX_INIT(n)                                                                                \
+    BUILD_ASSERT((uint32_t)DT_INST_PROP(n, pointer_curve_strength) <= 100U,                            \
+                 "pointer-curve-strength must be in [0, 100]");                                       \
     static struct iqs5xx_data iqs5xx_data_##n;                                                        \
     static const struct iqs5xx_config iqs5xx_config_##n = {                                           \
         .i2c = I2C_DT_SPEC_INST_GET(n),                                                               \
@@ -1106,6 +1262,7 @@ static int iqs5xx_init(const struct device *dev) {
         .motion = {                                                                                   \
             .gain_min = DT_INST_PROP(n, pointer_gain_min),                                            \
             .gain_max = DT_INST_PROP(n, pointer_gain_max),                                            \
+            .curve_strength = DT_INST_PROP(n, pointer_curve_strength),                                \
             .speed_min = DT_INST_PROP(n, pointer_speed_min),                                          \
             .speed_max = DT_INST_PROP(n, pointer_speed_max),                                          \
             .divisor = DT_INST_PROP_OR(n, movement_divisor, 1),                                       \
@@ -1114,6 +1271,7 @@ static int iqs5xx_init(const struct device *dev) {
             .gain_min = DT_INST_PROP(n, pointer_gain_min),                                            \
             .gain_max = DT_INST_PROP_OR(n, pointer_drag_gain_max,                                     \
                                         DT_INST_PROP(n, pointer_gain_max)),                           \
+            .curve_strength = 0,                                                                      \
             .speed_min = DT_INST_PROP(n, pointer_speed_min),                                          \
             .speed_max = DT_INST_PROP(n, pointer_speed_max),                                          \
             .divisor = DT_INST_PROP_OR(n, movement_divisor, 1),                                       \

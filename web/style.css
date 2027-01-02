@@ -1,0 +1,965 @@
+:root {
+  color-scheme: light dark;
+}
+body {
+  margin: 0;
+  background: light-dark(#eff0f4, #121214);
+  padding: clamp(12px, 5vh, 60px) 24px;
+}
+button,
+select,
+summary,
+input[type="checkbox"] {
+  cursor: pointer;
+}
+
+#futaba {
+  --bg: light-dark(#fbfbfd, #1c1c1e);
+  --box: light-dark(#fff, #2b2b2e);
+  --rail: light-dark(#eff1f6, #25262a);
+  --ink: light-dark(#1d1d1f, #f5f5f7);
+  --sub: light-dark(#65656d, #b4b4bb);
+  --line: light-dark(#e5e5ea, #3e3e42);
+  --track: light-dark(#dcdce1, #4c4c50);
+  --ac: light-dark(#0071e3, #479cff);
+  --solid: light-dark(#0075ea, #0a72dd);
+  --on: light-dark(#fff, #fff);
+  --soft: color-mix(in srgb, var(--ac) 8%, var(--box));
+  --hot: light-dark(#b65a00, #ffb340);
+  --r: 15px;
+  --f: 14px;
+  width: 100%;
+  container: fu / inline-size;
+  color: var(--ink);
+  font:
+    400 var(--f) / 1.4 -apple-system,
+    BlinkMacSystemFont,
+    "SF Pro Text",
+    "PingFang SC",
+    "Microsoft YaHei UI",
+    "Segoe UI",
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.015em;
+  text-align: left;
+  -webkit-font-smoothing: antialiased;
+}
+#futaba * {
+  box-sizing: border-box;
+}
+#futaba [hidden] {
+  display: none !important;
+}
+#futaba :is(main, aside, nav, section, h1, h2, p, small, strong, label, output, svg) {
+  margin: 0;
+  padding: 0;
+  border: none;
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+  min-width: 0;
+}
+#futaba :is(button, input, select, summary) {
+  margin: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  accent-color: var(--ac);
+  box-shadow: none;
+  min-width: 0;
+}
+#futaba button,
+#futaba select {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: var(--box);
+  padding: 0 14px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  min-height: 33px;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  line-height: 1.3;
+  box-shadow: 0 1px 2px #1111220a;
+}
+#futaba button:hover:enabled {
+  filter: brightness(0.96);
+}
+#futaba button:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+#futaba .fu-main {
+  background: var(--solid);
+  color: var(--on);
+  border-color: transparent;
+}
+#futaba .fu-plain {
+  border: none;
+  background: none;
+  box-shadow: none;
+  padding: 0;
+  color: var(--ac);
+  font-weight: 400;
+  font-size: 12px;
+}
+#futaba .fu-heading,
+#futaba #fu-actions,
+#futaba .fu-between,
+#futaba .fu-item,
+#futaba .fu-line,
+#futaba .fu-bat,
+#futaba .fu-pick,
+#futaba #fu-state,
+#futaba .fu-legend {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#futaba :is(.fu-heading, #fu-actions, .fu-between, .fu-item) {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+#futaba .fu-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  background: var(--hot);
+  border-radius: 50%;
+}
+#futaba .fu-shell {
+  display: grid;
+  grid-template-columns: 194px minmax(0, 1fr);
+  border: 1px solid color-mix(in srgb, var(--ink) 15%, var(--bg));
+  border-radius: calc(var(--r) + 6px);
+  overflow: hidden;
+  background: var(--bg);
+}
+#futaba aside {
+  background: linear-gradient(
+    162deg,
+    light-dark(#f5f7fc, #2e3036),
+    var(--rail) 62%,
+    light-dark(#e9edf3, #23252a)
+  );
+  border-right: 1px solid color-mix(in srgb, var(--ink) 9%, var(--rail));
+  padding: 0 12px 20px;
+}
+#futaba .fu-device {
+  padding: 32px 0 27px;
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+}
+#futaba #fu-mini {
+  width: 90%;
+  filter: drop-shadow(0 3px 3px #10122424);
+}
+#futaba .fu-name {
+  text-align: center;
+}
+#futaba .fu-name strong {
+  font-size: 18px;
+  letter-spacing: -0.55px;
+  font-weight: 650;
+}
+#futaba .fu-name .fu-line {
+  justify-content: center;
+  margin-top: 4px;
+  gap: 9px;
+}
+#futaba .fu-bat {
+  gap: 4px;
+  color: var(--sub);
+  font:
+    500 12px -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+}
+#futaba .fu-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+#futaba .fu-ico svg {
+  display: block;
+  width: 17px;
+  height: 17px;
+}
+#futaba #fu-connect {
+  background: none;
+  box-shadow: none;
+  border: none;
+  color: var(--sub);
+  font-size: 12px;
+  min-height: 23px;
+  padding: 0;
+  gap: 5px;
+}
+#futaba #fu-connect i {
+  background: #34c759;
+}
+#futaba nav {
+  display: grid;
+  gap: 3px;
+}
+#futaba nav button {
+  justify-content: flex-start;
+  gap: 10px;
+  min-height: 38px;
+  background: none;
+  border: 0;
+  box-shadow: none;
+  width: 100%;
+  font-size: 14px;
+  padding: 0 11px;
+  border-radius: 9px;
+  font-weight: 400;
+  --tile: light-dark(#888e98, #757880);
+}
+#futaba nav button:nth-child(2) {
+  --tile: #167bf6;
+}
+#futaba nav button:nth-child(3) {
+  --tile: #965be8;
+}
+#futaba nav button:nth-child(4) {
+  --tile: #23b468;
+}
+#futaba nav button:nth-child(5) {
+  --tile: #ee8c0b;
+}
+#futaba nav button:nth-child(6) {
+  --tile: #5a57ca;
+}
+#futaba nav button .fu-ico {
+  width: 22px;
+  height: 22px;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--tile) 76%, white), var(--tile));
+  border-radius: 6px;
+  color: var(--on);
+  box-shadow:
+    inset 0 0 0 0.5px #0000000d,
+    0 1px 1px #0000000c;
+}
+#futaba nav button .fu-ico svg {
+  width: 16px;
+  height: 16px;
+}
+#futaba nav button:nth-child(4) {
+  margin-top: 15px;
+  position: relative;
+}
+#futaba nav button:nth-child(4):before {
+  content: "";
+  height: 1px;
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: -10px;
+}
+#futaba nav button:hover:enabled {
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+}
+#futaba nav button[aria-pressed="true"],
+#futaba nav button[aria-pressed="true"]:hover {
+  color: var(--on);
+  font-weight: 550;
+  background: var(--solid);
+}
+#futaba nav button[aria-pressed="true"] .fu-ico {
+  background: #ffffff26;
+  box-shadow: none;
+}
+#futaba small {
+  display: block;
+  color: var(--sub);
+  font-size: 12px;
+}
+#futaba strong {
+  font-weight: 600;
+}
+#futaba main {
+  padding: 25px 32px 22px;
+}
+#futaba .fu-heading {
+  margin-bottom: 21px;
+}
+#futaba h1 {
+  font-size: 23px;
+  font-weight: 680;
+  line-height: 1.35;
+  letter-spacing: -0.65px;
+}
+#futaba h2 {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+#futaba .fu-pick {
+  position: relative;
+  gap: 0;
+}
+#futaba .fu-pick svg {
+  position: absolute;
+  right: 9px;
+  pointer-events: none;
+  color: var(--sub);
+}
+#futaba .fu-pick select {
+  appearance: none;
+  padding: 0 27px 0 13px;
+  min-height: 32px;
+  background: var(--rail);
+  border: 0;
+  box-shadow: none;
+  border-radius: 10px;
+}
+#futaba .fu-pick option {
+  background: var(--box);
+}
+#futaba #fu-screen {
+  display: grid;
+  gap: 15px;
+}
+#futaba .fu-panel {
+  border: 1px solid var(--line);
+  background: var(--box);
+  border-radius: var(--r);
+  padding: 18px 20px;
+  min-width: 0;
+}
+#futaba .fu-switch {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  padding: 3px;
+  background: light-dark(#eeeef0, #404044);
+  border-radius: 9px;
+  max-width: 100%;
+}
+#futaba .fu-switch button {
+  min-height: 25px;
+  padding: 0 14px;
+  background: none;
+  border: 0;
+  box-shadow: none;
+  color: var(--sub);
+  font-size: 12px;
+  border-radius: 7px;
+}
+#futaba .fu-switch button[aria-pressed="true"] {
+  background: light-dark(#fff, #646467);
+  color: var(--ink);
+  box-shadow:
+    0 1px 4px #1515201a,
+    0 0 0 0.5px #00000009;
+  font-weight: 600;
+}
+#futaba .fu-legend {
+  font-size: 12px;
+  color: var(--sub);
+  gap: 17px;
+  flex-wrap: wrap;
+}
+#futaba .fu-legend span {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+#futaba .fu-legend i {
+  width: 16px;
+  border-top: 2.5px solid var(--ac);
+}
+#futaba .fu-legend .fu-dash {
+  border-top: 2px dashed var(--sub);
+}
+#futaba #fu-graph {
+  display: block;
+  width: 100%;
+  height: 204px;
+  margin-top: 4px;
+  touch-action: none;
+  user-select: none;
+  overflow: visible;
+  cursor: crosshair;
+}
+#futaba #fu-graph [data-dot] {
+  cursor: grab;
+}
+#futaba .fu-caption {
+  font-size: 12px;
+  color: var(--sub);
+  margin-top: 6px;
+  gap: 8px;
+  justify-content: flex-end;
+}
+#futaba #fu-past {
+  margin-right: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+#futaba #fu-past i {
+  width: 17px;
+  border-top: 1.6px dashed var(--sub);
+}
+#futaba .fu-knobs {
+  padding: 0 20px;
+}
+#futaba .fu-knob {
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+}
+#futaba .fu-knob > span {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+}
+#futaba .fu-knob output {
+  font-weight: 500;
+  color: var(--sub);
+  font:
+    500 14px/1.4 -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+}
+#futaba .fu-knobs .fu-knob {
+  align-items: center;
+  min-height: 47px;
+  grid-template-columns: minmax(83px, 1fr) minmax(78px, 48%) 50px;
+  gap: 14px;
+  border-bottom: 0.5px solid var(--line);
+}
+#futaba .fu-knobs .fu-knob > span {
+  display: contents;
+}
+#futaba .fu-knobs output {
+  grid-column: 3;
+  grid-row: 1;
+  text-align: right;
+  color: var(--sub);
+}
+#futaba .fu-knobs input {
+  grid-row: 1;
+  grid-column: 2;
+}
+#futaba input[type="range"] {
+  width: 100%;
+  height: 26px;
+  display: block;
+  appearance: none;
+  background: transparent;
+  padding: 0;
+  border: none;
+  cursor: ew-resize;
+}
+#futaba input[type="range"]::-webkit-slider-runnable-track {
+  border-radius: 6px;
+  height: 5px;
+  background: linear-gradient(to right, var(--ac) var(--pct), var(--track) var(--pct));
+}
+#futaba input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  margin-top: -7px;
+  height: 19px;
+  width: 19px;
+  background: light-dark(#fff, #fafafa);
+  border: 0.5px solid #0001;
+  border-radius: 50%;
+  box-shadow:
+    0 1px 3px #0002,
+    0 2px 6px #0002;
+}
+#futaba .fu-knobs summary {
+  min-height: 44px;
+  user-select: none;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  color: var(--sub);
+}
+#futaba .fu-knobs summary::-webkit-details-marker {
+  display: none;
+}
+#futaba .fu-knobs summary:after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  transform: rotate(45deg);
+  border: solid currentColor;
+  border-width: 1.6px 1.6px 0 0;
+  margin: 0 4px 0 auto;
+}
+#futaba .fu-knobs [open] summary:after {
+  transform: rotate(135deg);
+}
+#futaba .fu-knobs details .fu-knob:last-child {
+  border: 0;
+}
+#futaba #fu-actions {
+  padding-top: 19px;
+  gap: 10px;
+}
+#futaba #fu-state {
+  font-size: 12px;
+  gap: 4px;
+  color: var(--sub);
+}
+#futaba #fu-state[data-dirty="true"] {
+  color: var(--hot);
+}
+#futaba .fu-line {
+  flex-wrap: wrap;
+}
+#futaba .fu-item {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+  gap: 8px;
+}
+#futaba .fu-item:last-child {
+  border: 0;
+  padding-bottom: 2px;
+}
+#futaba .fu-item input[type="checkbox"] {
+  width: 35px;
+  height: 20px;
+  background: var(--track);
+  appearance: none;
+  border-radius: 20px;
+  display: flex;
+  align-items: center;
+  padding: 3px;
+  border: none;
+}
+#futaba .fu-item input[type="checkbox"]:before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  background: var(--box);
+  border-radius: 50%;
+  display: block;
+}
+#futaba .fu-item input:checked {
+  background: var(--ac);
+  justify-content: flex-end;
+}
+#futaba .fu-stack {
+  display: grid;
+  gap: 16px;
+}
+#futaba .fu-stack .fu-item {
+  padding: 0 0 13px;
+}
+#futaba .fu-cols,
+#futaba .fu-data {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+#futaba .fu-data {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+#futaba .fu-data strong {
+  display: block;
+  font-size: 23px;
+  line-height: 1.3;
+  margin: 5px 0;
+  letter-spacing: -0.6px;
+}
+#futaba .fu-data .fu-panel {
+  padding: 15px;
+}
+#futaba .fu-spark {
+  width: 100%;
+  height: 34px;
+  margin-top: 8px;
+  display: block;
+}
+#futaba .fu-kbd {
+  width: 100%;
+  height: auto;
+  display: block;
+  overflow: visible;
+}
+#futaba #fu-heat {
+  margin: 28px 0 20px;
+}
+#futaba #fu-heat g[data-key]:hover rect {
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+#futaba .fu-marker {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  background: var(--soft);
+  color: var(--ac);
+  border-radius: 6px;
+  font-size: 12px;
+}
+#futaba .fu-pads {
+  margin: 18px 0 12px;
+  background: radial-gradient(var(--line) 1px, transparent 1.2px) center/16px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+}
+#futaba .fu-pads svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 250px;
+}
+#futaba .fu-key {
+  display: inline-block;
+  padding: 2px 6px;
+  min-width: 24px;
+  text-align: center;
+  color: var(--sub);
+  font:
+    500 12px/1.5 Consolas,
+    monospace;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  background: var(--rail);
+}
+#futaba .fu-error {
+  text-align: center;
+  display: grid;
+  gap: 14px;
+  justify-items: center;
+  align-content: center;
+  min-height: 360px;
+}
+#futaba .fu-error .fu-ico svg {
+  width: 42px;
+  height: 42px;
+  color: var(--sub);
+}
+#futaba .fu-preset {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 12px;
+  align-items: center;
+  padding: 14px 15px;
+  border: 1px solid var(--line);
+  background: var(--box);
+  border-radius: var(--r);
+}
+#futaba .fu-preset[data-here="true"] {
+  border-color: var(--ac);
+  background: var(--soft);
+}
+#futaba .fu-preset b {
+  margin-right: 12px;
+  color: var(--sub);
+  font:
+    500 13px Consolas,
+    monospace;
+}
+#futaba .fu-preset small {
+  margin-top: 3px;
+}
+#futaba .fu-code {
+  background: var(--rail);
+  padding: 14px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font:
+    12px/1.5 Consolas,
+    monospace;
+  border-radius: 10px;
+}
+#futaba .fu-item input:checked {
+  background: var(--solid);
+}
+#futaba .fu-item input[type="checkbox"]:before {
+  background: var(--on);
+  box-shadow: 0 1px 3px #1112;
+}
+@container fu (max-width:860px) {
+  #futaba .fu-shell {
+    grid-template-columns: 166px minmax(0, 1fr);
+  }
+  #futaba aside {
+    padding: 0 9px 19px;
+  }
+  #futaba nav button {
+    gap: 9px;
+    padding: 0 10px;
+    font-size: 13px;
+  }
+  #futaba main {
+    padding: 20px;
+  }
+  #futaba .fu-panel:not(.fu-knobs) {
+    padding: 15px 16px;
+  }
+  #futaba #fu-graph {
+    height: 192px;
+  }
+  #futaba .fu-name .fu-line {
+    gap: 6px;
+  }
+}
+@container fu (max-width:710px) {
+  #futaba .fu-shell {
+    display: block;
+  }
+  #futaba aside {
+    padding: 11px 12px 9px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  #futaba .fu-device {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 1px 6px 12px;
+  }
+  #futaba .fu-name {
+    display: flex;
+    align-items: center;
+    flex: 1;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  #futaba .fu-name .fu-line {
+    margin: 0;
+    gap: 9px;
+  }
+  #futaba .fu-name strong {
+    font-size: 16px;
+  }
+  #futaba #fu-mini {
+    width: 76px;
+  }
+  #futaba nav {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 2px;
+  }
+  #futaba nav button,
+  #futaba nav button:nth-child(4) {
+    margin: 0;
+    padding: 5px 0;
+    justify-content: center;
+    flex-direction: column;
+    font-size: 12px;
+    gap: 4px;
+  }
+  #futaba nav button:nth-child(4):before {
+    display: none;
+  }
+  #futaba main {
+    padding: 17px;
+  }
+  #futaba .fu-heading {
+    margin-bottom: 16px;
+  }
+  #futaba h1 {
+    font-size: 20px;
+  }
+  #futaba .fu-cols {
+    grid-template-columns: 1fr;
+  }
+}
+@container fu (max-width:510px) {
+  #futaba .fu-bat {
+    display: none;
+  }
+  #futaba nav {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  #futaba nav button,
+  #futaba nav button:nth-child(4) {
+    flex-direction: row;
+    gap: 5px;
+    min-height: 35px;
+  }
+  #futaba main {
+    padding: 14px 11px;
+  }
+  #futaba .fu-panel:not(.fu-knobs) {
+    padding: 13px;
+  }
+  #futaba .fu-knobs {
+    padding: 0 12px;
+  }
+  #futaba .fu-knobs .fu-knob {
+    grid-template-columns: minmax(63px, 1fr) 45% 39px;
+    gap: 8px;
+    font-size: 13px;
+  }
+  #futaba .fu-knob output {
+    font-size: 13px;
+  }
+  #futaba .fu-data {
+    grid-template-columns: 1fr 1fr;
+  }
+  #futaba .fu-data .fu-panel:last-child {
+    grid-column: 1/-1;
+  }
+  #futaba .fu-legend {
+    gap: 12px;
+  }
+  #futaba .fu-preset {
+    grid-template-columns: 1fr auto;
+    gap: 8px;
+  }
+  #futaba .fu-preset .fu-key {
+    display: none;
+  }
+  #futaba .fu-item .fu-line {
+    gap: 5px;
+  }
+  #futaba #fu-actions {
+    justify-content: flex-end;
+  }
+  #futaba #fu-actions .fu-line:first-child {
+    width: 100%;
+    justify-content: space-between;
+  }
+  #futaba .fu-heading {
+    gap: 8px;
+  }
+  #futaba .fu-pick select {
+    font-size: 12px;
+  }
+  #futaba .fu-device {
+    padding: 1px 1px 8px;
+    gap: 8px;
+  }
+  #futaba #fu-mini {
+    width: 65px;
+  }
+  #futaba .fu-switch button {
+    padding: 0 9px;
+  }
+  #futaba h2 {
+    font-size: 14px;
+  }
+  #futaba #fu-graph {
+    height: 172px;
+  }
+}
+@media (pointer: coarse) {
+  #futaba button,
+  #futaba .fu-switch button,
+  #futaba nav button,
+  #futaba select {
+    min-height: 44px;
+  }
+  #futaba .fu-knob {
+    min-height: 50px;
+  }
+}
+
+#futaba {
+  max-width: 1020px;
+  margin: auto;
+}
+#futaba .fu-shell {
+  box-shadow: 0 16px 52px #1111220d;
+  min-height: 640px;
+}
+#futaba .fu-pick select {
+  max-width: 162px;
+  text-overflow: ellipsis;
+}
+#futaba #fu-alert {
+  font-size: 13px;
+  color: var(--hot);
+  margin-bottom: 14px;
+  line-height: 1.7;
+}
+#futaba nav button:disabled {
+  opacity: 0.58;
+}
+#futaba .fu-name {
+  min-width: 0;
+}
+#futaba .fu-error {
+  min-height: 430px;
+  gap: 16px;
+}
+#futaba .fu-error h2 {
+  font-size: 22px;
+  letter-spacing: -0.5px;
+}
+#futaba .fu-error small {
+  font-size: 13px;
+  max-width: 330px;
+  line-height: 1.7;
+}
+#futaba .fu-error .fu-main {
+  min-height: 38px;
+  padding: 0 23px;
+  font-size: 14px;
+}
+#futaba .fu-hero {
+  width: min(82%, 320px);
+  filter: drop-shadow(0 6px 5px #1012241a);
+  margin-bottom: 14px;
+}
+#futaba .fu-preset strong {
+  overflow-wrap: anywhere;
+}
+#futaba #fu-name {
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  width: min(100%, 180px);
+  font-size: 13px;
+}
+#futaba #fu-trace {
+  min-height: 140px;
+}
+#futaba .fu-bottom {
+  font-size: 12px;
+  color: var(--sub);
+  line-height: 1.65;
+}
+#futaba .fu-legend i.raw {
+  border-color: var(--sub);
+}
+#futaba .fu-legend i.next {
+  border-color: #a35ae4;
+}
+#futaba .fu-panel b {
+  font-weight: 600;
+}
+#futaba .fu-item input:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+#futaba .fu-preset > div {
+  min-width: 0;
+}
+@media (max-width: 760px) {
+  body {
+    padding: 0;
+    background: light-dark(#fbfbfd, #1c1c1e);
+  }
+  #futaba .fu-shell {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    min-height: 0;
+  }
+}

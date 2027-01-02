@@ -10,6 +10,12 @@ menuconfig INPUT_AZOTEQ_IQS5XX
 
 if INPUT_AZOTEQ_IQS5XX
 
+config FUTABA_CONSOLE
+    bool "Futaba Dev USB tuning console"
+    depends on SHIELD_FUTABADEV && ZMK_USB && ZMK_BLE && SETTINGS
+    help
+      Provide on-device profiles and a dedicated CDC ACM control port.
+
 config INPUT_AZOTEQ_IQS5XX_INIT_PRIORITY
     int "Azoteq IQS5xx initialization priority"
     default INPUT_INIT_PRIORITY

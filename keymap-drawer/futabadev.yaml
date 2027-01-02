@@ -159,11 +159,11 @@ layers:
   - 蓝牙3
   - 蓝牙4
   - 蓝牙5
-  - {type: ghost}
-  - {type: ghost}
-  - {type: ghost}
-  - {type: ghost}
-  - {type: ghost}
+  - 预设1
+  - 预设2
+  - 预设3
+  - 预设4
+  - 预设5
   - 刷机
   - {type: ghost}
   - 切输出

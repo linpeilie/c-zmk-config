@@ -18,6 +18,11 @@ parse_config:
     "&bt BT_SEL 2": 蓝牙3
     "&bt BT_SEL 3": 蓝牙4
     "&bt BT_SEL 4": 蓝牙5
+    "&preset 1": 预设1
+    "&preset 2": 预设2
+    "&preset 3": 预设3
+    "&preset 4": 预设4
+    "&preset 5": 预设5
     "&kp LC(Z)": 撤销
     "&kp LC(X)": 剪切
     "&kp LC(C)": 复制

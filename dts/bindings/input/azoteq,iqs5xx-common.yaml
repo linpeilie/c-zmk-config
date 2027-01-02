@@ -147,6 +147,13 @@ properties:
       Pointer gain in percent at or above pointer-speed-max.
     default: 100
 
+  pointer-curve-strength:
+    type: int
+    description: |
+      Smoothstep weight in percent for normal pointer acceleration, from 0
+      (linear) to 100 (full smoothstep). Dragging always uses linear gain.
+    default: 0
+
   pointer-drag-gain-max:
     type: int
     description: |

@@ -177,6 +177,7 @@
         movement-divisor = <1>;
         pointer-gain-min = <40>;
         pointer-gain-max = <90>;
+        pointer-curve-strength = <50>;
         pointer-drag-gain-max = <55>;
         pointer-speed-min = <500>;
         pointer-speed-max = <8000>;

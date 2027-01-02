@@ -1,1 +1,16 @@
 #include "../futaba/futaba.overlay"
+
+&zephyr_udc0 {
+    futaba_uart: futaba_uart {
+        compatible = "zephyr,cdc-acm-uart";
+    };
+};
+
+/ {
+    behaviors {
+        preset: preset {
+            compatible = "zmk,behavior-futaba-preset";
+            #binding-cells = <1>;
+        };
+    };
+};

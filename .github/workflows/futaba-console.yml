@@ -1,0 +1,54 @@
+name: Futaba web console
+on:
+  push:
+    branches: [main]
+    paths:
+      - web/**
+      - tests/futaba_*
+      - drivers/input/futaba_*
+      - .github/workflows/futaba-console.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Check profile validation and package the offline page
+        run: |
+          cc -std=c11 -Wall -Werror tests/futaba_profile.c -o "$RUNNER_TEMP/test-profile"
+          "$RUNNER_TEMP/test-profile"
+          node --check web/protocol.js
+          node --check web/app.js
+          node web/build.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: futaba-console
+          path: dist/index.html
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: futaba-pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
+      - id: deployment
+        uses: actions/deploy-pages@v4

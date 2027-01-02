@@ -71,6 +71,12 @@ IQS5xx move rel=(108,0) raw=(120,0) host_ms=0 cycle_ms=15 rr_missed=0 dt_ms=15 s
 - `dt_ms` 是测速实际采用的间隔。首帧在 `rr_missed=0` 且芯片周期为 5–49 ms 时使用该周期，否则采用 `touch-poll-interval-ms`。后续采用主控间隔，计算时限制在 5–50 ms。
 - `speed` 是平滑后的速度，单位为触控板位移单位每秒。起步时直接采用第一次非零速度。加速时新样本占 50%，减速时占 75%。主控间隔超过 50 ms 时不沿用上一帧速度。
 
+## 检查斜向速度和指针曲线
+
+驱动按两轴位移的欧氏距离测速。分别从静止开始回放 `raw=(104,0)` 和 `raw=(96,40)`，当 `dt_ms=15` 时，两者都应得到 `speed=6933`，在 Futaba 默认设置下增益均为 85%。比较时要保证两次的历史速度一致。
+
+在 `boards/shields/futaba/futaba.overlay` 中调整 `pointer-curve-strength` 后重新编译。取值为 0–100，表示平滑 S 曲线（smoothstep）在混合曲线中的占比。设为 `<0>` 可恢复线性增益，斜向测速修正仍生效。Futaba 设为 `<50>`，速度为 2000 时增益从 50% 降至 47%，速度为 6000 时从 76% 提至 78%。左键拖拽保持 40%–55% 线性增益，双指滚动单独使用 `scroll-divisor`。
+
 ## 正常固件注意事项
 
 普通 `futaba` 固件用于日常使用；`futaba_iqs550_flash` 只用于写入 IQS550 固件配置。IQS550 已经由 RP2040 或 writer 固件写好后，日常不要再刷 `futaba_iqs550_flash`。
